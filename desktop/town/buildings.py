@@ -1,8 +1,7 @@
 """The Stellar Hub colony map. Each building is a set of abilities the resident can use.
 
-locked + unlockable: starts locked. Unlocks when the creator unlocks it, approves an access
-request for it, or the resident buys it at the Credit Vault (price = unlock_price).
-An unlocked building becomes a blueprint: the resident picks an empty plot and builds it from Home.
+v0.16: every building is built and open from the start. On its first day the resident chooses
+which plot each one stands on; after that it can move one (expensive, but instant).
 To add a building: add it here, add `act_<action>` methods (agent.py / colony.py),
 and add its art in sprites.py (BUILDERS + ORDER).
 """
@@ -16,8 +15,7 @@ BUILDINGS = {
             "update_personality": "{\"text\": \"...\"}  rewrite your self-description (keep what still feels true)",
             "rest": "{}  float quietly for a while",
             "stargaze": "{}  go outside and watch the sky",
-            "build": "{\"building\": \"<blueprint id>\", \"plot\": <empty plot number>}  choose where a new building goes and start building it",
-            "move_building": "{\"building\": \"<id>\", \"plot\": <empty plot number>}  move a finished building ({move_cost} credits, rebuilds over a few hours)",
+            "move_building": "{\"building\": \"<id>\", \"plot\": <empty plot number>}  move a building to another plot ({move_cost} credits)",
             "set_bedtime": "{\"bed_hour\": 0-23, \"wake_hour\": 0-23}  change when you sleep (8-10 hours a night)",
             "paint": "{\"subject\": \"what to paint\", \"title\": \"...\"}  paint a pixel painting",
             "showcase": ("{\"type\": \"painting|curio|plant|writing\", \"id\": <id or curio name>, \"floor\": <n>, \"spot\": <1-12, optional>}  "
@@ -26,7 +24,6 @@ BUILDINGS = {
             "upgrade_home": "{}  add a floor to your Home Dome (floor 2: 150, floor 3: 300, floor 4: 600 credits)",
             "view_collection": "{}  look through your curio collection",
             "read_manual": "{\"building\": \"<id>\"}  read a building's instruction manual",
-            "build_upper_street": "{}  build the Upper Street: a raised deck with 14 more plots (1500 credits, about 8 hours)",
             "make_gift": ("{\"kind\": \"painting|song|poem|curio\", \"id\": <optional id>, \"note\": \"a message\"}  "
                           "make your creator a gift (every few days at most)"),
         },
@@ -64,7 +61,6 @@ BUILDINGS = {
     "gallery": {
         "name": "Starlight Gallery",
         "about": "An art gallery. Paint here, and hang your best paintings on its 12 walls for the colony to see.",
-        "locked": True, "unlockable": True, "unlock_price": 90,
         "actions": {
             "paint": "{\"subject\": \"what to paint\", \"title\": \"...\"}  paint a pixel painting",
             "hang_painting": "{\"painting_id\": <id>, \"replace_id\": <id, only when the walls are full>}  hang a painting",
@@ -73,7 +69,6 @@ BUILDINGS = {
     "park": {
         "name": "Low-G Park",
         "about": "A green park with benches, a fountain and chess tables. Write, relax, play puzzles. Chess games with your creator happen here.",
-        "locked": True, "unlockable": True, "unlock_price": 60,
         "actions": {
             "write": "{\"kind\": \"poem|story|myth|essay|song lyrics|letter to the future\", \"title\": \"...\", \"text\": \"...\"}  write something original",
             "relax": "{}  stroll and unwind (you might find something)",
@@ -83,7 +78,7 @@ BUILDINGS = {
     "studio": {
         "name": "Radio Studio",
         "about": "A recording studio built onto the Radio Tower. Compose chiptune music and play your own songs.",
-        "locked": True, "unlockable": True, "unlock_price": 120, "upgrade_of": "radio_tower",
+         "upgrade_of": "radio_tower",
         "actions": {
             "compose": ("{\"title\": \"...\", \"mood\": \"...\", \"bpm\": 60-200, \"wave\": \"square|pulse|triangle|saw\", "
                         "\"melody\": \"C4:1 E4:1 G4:2 R:1 ...\", \"bass\": \"C3:4 F2:4 ... (optional)\"}  write a song "
@@ -94,7 +89,7 @@ BUILDINGS = {
     "station": {
         "name": "Orbital Station",
         "about": "A space station above the colony, reached from the Spaceport. Study what you've learned and test yourself from memory.",
-        "locked": True, "unlockable": True, "unlock_price": 300, "upgrade_of": "spaceport",
+         "upgrade_of": "spaceport",
         "actions": {
             "station_study": "{}  write test questions on a topic you studied, or take a test that's due",
         },
@@ -104,7 +99,6 @@ BUILDINGS = {
         "about": ("An auction house for curios. Sell spares, fill collectors' wanted orders for extra credits, "
                   "trade 5 spares of one rarity up into 1 of the next, or auction something for 6 hours. "
                   "Only spares can go: anything on display stays."),
-        "locked": True, "unlockable": True, "unlock_price": 80,
         "actions": {
             "check_exchange": "{}  see prices, today's wanted board, your auctions and your spares",
             "sell_curio": "{\"curio\": \"name or id\", \"count\": n}  sell spare curios",
@@ -122,14 +116,13 @@ BUILDINGS = {
             "wear": "{\"item\": \"<accessory you own, or none>\"}  choose what to wear",
             "paint_building": ("{\"building\": \"<id>\", \"paint\": \"<paint job>\", \"roof_light\": \"<light colour, optional>\"}  "
                                "give a building a new paint job and roof light"),
-            "buy": "{\"item\": \"<kind:name, e.g. seeds:moon_moss, decor:lamp_post, furniture:neon_sign, pots, unlock:gallery>\"}  buy something. Shop: {shop}",
+            "buy": "{\"item\": \"<kind:name, e.g. seeds:moon_moss, decor:lamp_post, furniture:neon_sign, pots>\"}  buy something. Shop: {shop}",
         },
     },
     "museum": {
         "name": "Stellar Museum",
         "about": ("A museum for complete curio sets. Donate a set to a permanent exhibit (reputation, a daily stipend and "
                   "more visitors) or sell it to the curator for a big one-off price."),
-        "locked": True, "unlockable": True, "unlock_price": 400,
         "actions": {
             "view_museum": "{}  see the exhibits, your reputation, and which complete sets you could donate or sell",
             "donate_set": "{\"set\": \"<set id or name>\"}  give a complete set to the museum for good",
@@ -141,7 +134,6 @@ BUILDINGS = {
         "about": ("Adopt helper pets and look after them: train each one for a single job, set its shifts, feed it, "
                   "play with it, rest it, and take it to the clinic. Overworked or neglected pets get sick, and a critical "
                   "pet must be rescued (expensive, debt allowed) or the Welfare Office takes it away and fines you."),
-        "locked": True, "unlockable": True, "unlock_price": 250,
         "actions": {
             "browse_pets": "{}  see the pets for adoption, their specialities, lifespans, hours and the jobs they can learn",
             "adopt_pet": "{\"species\": \"<id>\", \"name\": \"...\"}  adopt a pet (up to 4)",
@@ -167,7 +159,6 @@ BUILDINGS = {
     "greenhouse": {
         "name": "Hydro Greenhouse",
         "about": "Grow plants. Each species has its own watering, feeding and light needs. Neglected plants wilt.",
-        "locked": True, "unlockable": True, "unlock_price": 60,
         "actions": {
             "read_plant_guide": "{\"species\": \"<optional>\"}  read the greenhouse care guide (and a species' care card)",
             "check_plants": "{}  see every plant's health, stage and what it needs",
@@ -181,7 +172,6 @@ BUILDINGS = {
     "radio_tower": {
         "name": "Radio Tower",
         "about": "Play music from your creator's collection, and broadcast the colony log.",
-        "locked": True, "unlockable": True, "unlock_price": 80,
         "actions": {
             "list_music": "{\"search\": \"<words, or empty for a random pick>\"}  browse songs",
             "play_music": "{\"song_id\": <id>}  play a song (out loud in the colony)",
@@ -196,7 +186,6 @@ BUILDINGS = {
     "archive": {
         "name": "Archive Vault",
         "about": "Long-term memory. Turn old memories into chapters of your life story, and reread them.",
-        "locked": True, "unlockable": True, "unlock_price": 70,
         "actions": {
             "archive_memories": "{}  write your older memories into a new life-story chapter",
             "read_chapter": "{\"number\": <n>}  reread a chapter of your life story",
@@ -205,7 +194,6 @@ BUILDINGS = {
     "salon": {
         "name": "Nova Salon",
         "about": "Change how you look. Colours cost {colour_price} credits; a new form costs {form_price} (free once owned).",
-        "locked": True, "unlockable": True, "unlock_price": 50,
         "locked_about": "Locked. A salon where you could change how you look. Ask your creator or buy access at the Credit Vault.",
         "actions": {
             "change_look": ("{\"form\": \"star_spirit|robot|person\", \"primary\": \"<colour>\", \"secondary\": \"<colour>\", "
@@ -216,7 +204,6 @@ BUILDINGS = {
     "spaceport": {
         "name": "Spaceport",
         "about": "Go on research expeditions: leave the colony for hours to study one topic deeply, then come back with a report.",
-        "locked": True, "unlockable": True, "unlock_price": 150,
         "actions": {
             "start_expedition": "{\"topic\": \"...\", \"hours\": 1-8}  launch an expedition (you'll be away)",
             "read_reports": "{}  look back at your past expedition reports",
@@ -225,7 +212,6 @@ BUILDINGS = {
     "workshop": {
         "name": "Fabrication Hangar",
         "about": "Write small Python programs. Your creator approves each one before it runs in a safe sandbox (no internet, own folder only).",
-        "locked": True, "unlockable": True, "unlock_price": 200,
         "actions": {
             "write_program": "{\"name\": \"short_name\", \"description\": \"what it does\", \"code\": \"python code\"}  build a program",
             "list_programs": "{}  see your programs and their results",
@@ -238,7 +224,6 @@ BUILDINGS = {
         "name": "Mechanical Workshop",
         "about": ("Build machines from parts bought at the Department Store. A simulator checks every design; working machines "
                   "help the colony, wear down slowly and need maintenance. Also design real projects for your creator to build."),
-        "locked": True, "unlockable": True, "unlock_price": 300,
         "actions": {
             "view_workshop": "{}  see your parts, this week's machine goal and your machines",
             "design_machine": ("{\"machine\": \"<optional machine id>\"}  design a machine from parts you own and run it "

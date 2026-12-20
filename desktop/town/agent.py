@@ -6,7 +6,7 @@ import threading
 import time
 import traceback
 
-from . import interiors, prompts, sprites, web_tools, worlds
+from . import interiors, models, prompts, sprites, web_tools, worlds
 from .colony import COLOUR_PRICE, FORM_PRICE, ColonyMixin
 from .backup import make_backup
 from .exchange import ExchangeMixin
@@ -20,6 +20,7 @@ from .devices import DevicesMixin
 from . import manuals
 from .economy import EconomyMixin
 from .training import TrainingMixin
+from .live import LiveMixin
 from .personality import PersonalityMixin
 from .trainer import TrainerMixin
 from .festivals import FestivalMixin
@@ -37,11 +38,18 @@ class BudgetExceeded(Exception):
     pass
 
 
-class Agent(PersonalityMixin, TrainerMixin, FestivalMixin, ProjectsMixin, HealthMixin, ExtrasMixin, MonitorMixin, DevicesMixin, EconomyMixin, TrainingMixin, StyleMixin, WorkshopMixin, MuseumMixin, PetsMixin, ColonyMixin, LifeMixin, HobbiesMixin, ExchangeMixin):
+class Agent(LiveMixin, PersonalityMixin, TrainerMixin, FestivalMixin, ProjectsMixin, HealthMixin, ExtrasMixin, MonitorMixin, DevicesMixin, EconomyMixin, TrainingMixin, StyleMixin, WorkshopMixin, MuseumMixin, PetsMixin, ColonyMixin, LifeMixin, HobbiesMixin, ExchangeMixin):
     def __init__(self, cfg, db, llm, data_dir):
         self.cfg, self.db, self.llm = cfg, db, llm
         self.data_dir = data_dir
         self.mem = Memory(db)
+        _add = self.mem.add
+
+        def add(kind, content, building="", importance=3):          # v0.17: important memories show in the play-by-play
+            out = _add(kind, content, building, importance)
+            self.live_memory(kind, content, building, importance)
+            return out
+        self.mem.add = add
         self.home_dir = os.path.join(data_dir, "home")
         os.makedirs(self.home_dir, exist_ok=True)
         self.personality_path = os.path.join(self.home_dir, "personality.md")
@@ -126,7 +134,7 @@ class Agent(PersonalityMixin, TrainerMixin, FestivalMixin, ProjectsMixin, Health
             raise BudgetExceeded("Resting while it trains.")    # v0.14: the graphics card is busy learning
         self._bump("llm_calls")
         system = system + self.persona_note(task)       # v0.14: who it is, in its own words
-        t0, ok = time.time(), False
+        t0, ok, out = time.time(), False, None
         try:
             if schema:
                 try:
@@ -140,6 +148,7 @@ class Agent(PersonalityMixin, TrainerMixin, FestivalMixin, ProjectsMixin, Health
             return out
         finally:
             self.note_call(task, time.time() - t0, ok)    # v0.14.1: for the health page
+            self.live_ai(task, time.time() - t0, ok, out)   # v0.17: the play-by-play
 
     def decision_schema(self):
         """The answer's shape for this turn: "building" can only be a place it can go right now, and "action" only
@@ -149,26 +158,26 @@ class Agent(PersonalityMixin, TrainerMixin, FestivalMixin, ProjectsMixin, Health
                   and self.is_available(b) and (not self.walkway_closed() or b == here)] or [here]
         actions = sorted({a for b in places for a, _ in self.offered_actions(b)})
         return {"type": "object",
-                "properties": {"thought": {"type": "string"},
+                "properties": {"looking_back": {"type": "string"}, "thought": {"type": "string"},
+                               "why": {"type": "string"}, "expect": {"type": "string"},
                                "building": {"type": "string", "enum": places},
                                "action": {"type": "string", "enum": actions},
                                "args": {"type": "object"},
                                "importance": {"type": "integer", "minimum": 1, "maximum": 10}},
-                "required": ["thought", "building", "action", "args", "importance"]}
+                "required": ["looking_back", "thought", "why", "expect", "building", "action", "args", "importance"]}
 
     def closed_buildings(self):
         return set(self.db.get("closed_buildings", []))
 
     def is_locked(self, bid):
-        b = BUILDINGS.get(bid, {})
-        if not b.get("locked"):
-            return False
-        return not (b.get("unlockable") and bid in self.db.get("unlocked", []))
+        """v0.16: nothing is locked any more. Kept so older code paths read naturally."""
+        return False
 
     def set_location(self, bid):
         cur = self.db.get("location", "home")
         if cur != bid:
             self.db.set("prev_location", cur)
+            self.live("move", f"Walks from the {self.building_name(cur)} to the {self.building_name(bid)}.")
         self.db.set("location", bid)
 
     def appearance(self):
@@ -340,7 +349,8 @@ YOUR TRAITS (0-100): {self.traits_text()}
 YOUR HOBBIES: {self.hobbies_text()}
 YOUR WORKS: {self.works_text()}
 HOME DOME ({self.floors()} floor{'s' if self.floors() > 1 else ''}, 12 showcase spots each): {self.showcase_text()}
-COLONY MAP (plots along the walkway): {self.map_text()}
+COLONY MAP (plots around your Home Dome): {self.map_text()}
+YOUR LAST ACTION: {self.last_action_text()}
 
 WHO YOU ARE:
 {self.personality()}
@@ -414,9 +424,14 @@ What do you do now?"""
             self.plan_day_if_new()
             self.daily_extras()
             needs = self.grow_needs()
+            self.live_turn_start(self.db.get("location", "home"))
+            self.live("think", "Looks around and weighs what to do…")
             decision = self.ask(prompts.DECIDE.format(name=self.name, creator=self.creator),
                                 self.build_context(needs), "decide", schema=self.decision_schema())
             thought = str(decision.get("thought", ""))[:500]
+            why = str(decision.get("why", "") or "").strip()[:400]
+            expect = str(decision.get("expect", "") or "").strip()[:300]
+            back = str(decision.get("looking_back", "") or "").strip()[:400]
             bid = str(decision.get("building", "home")).strip().lower().replace(" ", "_")
             action = str(decision.get("action", "")).strip().lower().replace(" ", "_")
             bid, fixed = self.repair_choice(bid, action)
@@ -428,6 +443,19 @@ What do you do now?"""
             except (TypeError, ValueError):
                 importance = 3
 
+            if back:
+                self.live("looking_back", back)
+                self.mem.add("thought", f"Looking back: {back}", self.db.get("location", "home"), 2)
+            if thought:
+                self.live("thought", thought)
+            if why:
+                self.live("why", why)
+            if expect:
+                self.live("expect", expect)
+            self.live("decide", f"Decides: {action.replace('_', ' ') or 'nothing'} at the {self.building_name(bid)}"
+                      + (f" (matters {importance}/10)" if importance >= 6 else "") + ".", args or None)
+            if fixed:
+                self.live("note", fixed)
             if bid not in BUILDINGS:
                 result = f"I looked for a place called '{bid}', but there's no such building in town."
             elif self.is_locked(bid):
@@ -460,6 +488,7 @@ What do you do now?"""
 
             if fixed:
                 result = f"{result} ({fixed})"
+            self.live("result", result)
             where = BUILDINGS.get(bid, {}).get("name", bid)
             if thought:
                 self.mem.add("thought", thought, bid, max(1, importance - 1))
@@ -469,16 +498,19 @@ What do you do now?"""
             self.maybe_reflect()
             self.check_milestones()
             self.db.set("last_turn", time.time())
-            self.db.set("last_act", {"building": bid, "action": action, "thought": thought})
+            self.db.set("last_act", {"building": bid, "action": action, "thought": thought, "result": result[:600]})
             self.last_error = None
-            return {"building": bid, "action": action, "thought": thought, "result": result}
+            return {"building": bid, "action": action, "thought": thought, "result": result, "why": why, "expect": expect}
         except (LLMError, BudgetExceeded) as e:
             self.last_error = str(e)
+            self.live("error", f"Couldn't take its turn: {e}")
             return {"error": str(e)}
         except Exception as e:
             self.last_error = f"{e}\n{traceback.format_exc()}"
+            self.live("error", f"Something broke during the turn: {e}")
             return {"error": str(e)}
         finally:
+            self.live_turn_end()
             self.busy = False
             self.turn_lock.release()
 
@@ -546,6 +578,11 @@ What do you do now?"""
 
     def _special_turn(self, out):
         """Records a turn that didn't go through the normal choose-an-action step."""
+        if self._live_turn is None:
+            self.live_turn_start(out.get("building", "home"))
+        if out.get("thought") and out["thought"] != "…":
+            self.live("thought", out["thought"])
+        self.live("result", out.get("result", ""))
         self.db.x("INSERT INTO turns(ts, building, action, thought, result) VALUES(?,?,?,?,?)",
                   (time.time(), out["building"], out["action"], out["thought"], out["result"]))
         self.db.set("last_turn", time.time())
@@ -677,10 +714,13 @@ What do you do now?"""
     def act_read_page(self, a, imp):
         url = str(a.get("url", "")).strip()
         self._bump("cafe")
+        self.live("page", f"Opens {url}")
         try:
             text = web_tools.read_page(url)
         except Exception as e:
+            self.live("page", f"Couldn't open it: {e}")
             return f"I couldn't open {url}: {e}"
+        self.live("page", f"Reads the page ({len(text):,} characters).", text[:600])
         if len(text) < 200:
             return f"I opened {url} but there was hardly anything to read."
         summary, follow = self._summarize(text, url)
@@ -988,6 +1028,8 @@ What do you do now?"""
         return json.loads(r[0]["rows"]) if r else None
 
     def draw_layout(self):
+        if self.layout() is not None:
+            self.finish_constructions()          # v0.16: makes sure every building is standing
         lay = dict(self.layout() or {sprites.HOME_PLOT: "home"})
         for bid, c in self.constructions().items():
             lay[c["plot"]] = bid
@@ -1029,9 +1071,11 @@ What do you do now?"""
             "last_act": self.db.get("last_act"), "appearance": self.appearance(),
             "look": self.describe_look() if self.db.get("name") else None,
             "world_version": sprites.world_version(self.draw_layout(), self.building_states(), self.appearance(), self.world_extras())
+                             + models.version(self.data_dir, worlds.current())
                              + ((self.visitor_now() or {}).get("id") or "")
                              + "".join(f"{p['id']}{p['status'][0]}{int(p['last_run'] > time.time() - 600)}{int(self.on_shift(p))}" for p in self.pets()),
             "emote": self.emote() if self.db.get("name") else None, "asleep": self.is_asleep(),
+            "live_latest": self.live_latest(),
             "hub_version": self.hub_version(),
             "mood": self.mood_word() if self.db.get("name") else None, "creator": self.creator, "listening": bool(self.listening_now()),
             "hour": datetime.datetime.now().hour,

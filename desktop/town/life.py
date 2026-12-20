@@ -99,10 +99,8 @@ class LifeMixin:
         return [bid for bid in self.available_buildings() if bid not in placed]
 
     def upper_state(self):
-        u = self.db.get("upper_street")
-        if not u:
-            return None
-        return "open" if u["done"] <= time.time() else "construction"
+        """v0.16: the outer plots (16 to 30) are part of the map from the start."""
+        return "open"
 
     def plot_ids(self):
         return list(range(sprites.PLOTS)) + (sprites.upper_plots() if self.upper_state() == "open" else [])
@@ -113,14 +111,7 @@ class LifeMixin:
         return [i for i in self.plot_ids() if i not in used]
 
     def act_build_upper_street(self, a, imp):
-        cost = self.cfg.get("upper_street_cost", 1500)
-        if self.upper_state():
-            return "The Upper Street is already " + ("open." if self.upper_state() == "open" else "being built.")
-        if not self.spend(cost, "built the Upper Street"):
-            return f"The Upper Street costs {cost} credits. I have {self.credits()}."
-        self.db.set("upper_street", {"done": time.time() + 8 * 3600, "announced": False})
-        self.add_event("build", f"🏗 {self.name} is building the Upper Street", "An elevated deck with 14 new plots, about 8 hours.")
-        return f"I paid {cost} credits for the Upper Street: a raised deck with 14 more plots (16 to 30). It takes about 8 hours to build."
+        return "The whole map is open already: plots 1 to 15 around my Home Dome and 16 to 30 further out."
 
     def map_text(self):
         lay = self.layout() or {}
@@ -128,7 +119,7 @@ class LifeMixin:
         parts = []
         for i in self.plot_ids():
             if i == sprites.UPPER_BASE:
-                parts.append("UPPER STREET (reached by the lift beside the Home Dome):")
+                parts.append("OUTER RING (further out along the roads):")
             if i in cons:
                 parts.append(f"{i + 1}: {BUILDINGS[cons[i]]['name']} (being built)")
             elif i in lay:
@@ -138,30 +129,37 @@ class LifeMixin:
         return "; ".join(parts)
 
     def finish_constructions(self):
-        u = self.db.get("upper_street")
-        if u and u["done"] <= time.time() and not u.get("announced"):
-            u["announced"] = True
-            self.db.set("upper_street", u)
-            self.mem.add("observation", "The Upper Street is finished! 14 new plots (16 to 30) up on the deck, reached by the lift.", "home", 8)
-            self.add_event("build", "🌉 The Upper Street is open", "14 new plots up on the deck.")
-        cons = self.constructions()
-        if not cons:
+        """v0.16: nothing is ever under construction. Anything an older version was still building is finished
+        now, and every building that isn't on the map yet is placed on the free plot nearest the Home Dome."""
+        lay = self.layout()
+        if lay is None:
             return
-        now, lay, changed = time.time(), self.layout() or {}, False
+        cons = self.constructions()
+        changed = False
         for bid, c in list(cons.items()):
-            if c["done"] <= now:
+            if c.get("plot") not in lay and bid not in lay.values():
                 lay[c["plot"]] = bid
-                del cons[bid]
-                changed = True
-                name = BUILDINGS[bid]["name"]
-                self.mem.add("observation", f"The {name} is finished on plot {c['plot'] + 1}. It's open now!", bid, 7)
-                self.give_manual(bid)
-                self.give_manual(bid, opened=True)
-                self.add_event("build", f"🏗 {name} is built", f"{self.name} built it on plot {c['plot'] + 1}.")
+            del cons[bid]
+            changed = True
         if changed:
-            self.save_layout(lay)
             self.db.set("construction", cons)
-            self.check_milestone("first_build", "Built its first building", 10)
+        missing = [b for b in self.available_buildings() if b not in lay.values()]
+        placed = []
+        for bid in missing:
+            free = [i for i in self.plot_ids() if i not in lay]
+            if not free:
+                break
+            p = min(free, key=lambda i: (i >= sprites.UPPER_BASE, abs((i % sprites.UPPER_BASE) - sprites.HOME_PLOT), i))
+            lay[p] = bid
+            placed.append(bid)
+            self.give_manual(bid)
+            self.give_manual(bid, opened=True)
+        if placed or changed:
+            self.save_layout(lay)
+        if placed:
+            names = ", ".join(BUILDINGS[b]["name"] for b in placed)
+            self.mem.add("observation", f"Every building in the colony stands now. New on the map: {names}.", "home", 6)
+            self.add_event("build", "🏙 Every building is open", names)
 
     def _plot_arg(self, a):
         try:
@@ -174,14 +172,16 @@ class LifeMixin:
         """Lets the resident lay out its colony in one go (first day, or after an upgrade)."""
         lay = self.layout() or {}
         lay[sprites.HOME_PLOT] = "home"
-        to_place = [b for b in (STARTERS if situation == "new" else self.available_buildings()) if b not in lay.values()]
+        to_place = [b for b in self.available_buildings() if b not in lay.values()]
         if not to_place:
             self.save_layout(lay)
             return "Nothing to place."
         names = "\n".join(f"- {b}: {BUILDINGS[b]['name']}: {BUILDINGS[b]['about'][:90]}" for b in to_place)
-        ctx = (f"WHO YOU ARE:\n{self.personality()}\n\nThe colony has plots 1 to {sprites.PLOTS} in a row along one walkway. "
-               f"Your Home Dome is on plot {sprites.HOME_PLOT + 1}, in the middle. Lower numbers are to the left, higher to the right.\n"
-               f"BUILDINGS TO PLACE:\n{names}\n\nMore buildings may come later, so think about leaving room.")
+        ctx = (f"WHO YOU ARE:\n{self.personality()}\n\nThe colony is a small town with your Home Dome in the middle (plot {sprites.HOME_PLOT + 1}). "
+               f"Plots 1 to {sprites.PLOTS} sit in a ring around it along a ring road (plots {sprites.HOME_PLOT} and {sprites.HOME_PLOT + 2} "
+               f"are right beside Home, 1 and {sprites.PLOTS} are at the far side). Plots {sprites.UPPER_BASE + 1} to {2 * sprites.PLOTS} "
+               f"form an outer ring further out along the roads.\n"
+               f"BUILDINGS TO PLACE (all of them are already built; you choose where each one stands):\n{names}")
         why, placements = "", {}
         try:
             out = self.ask(prompts.PLAN_LAYOUT.format(name=self.name), ctx, "layout")
@@ -207,19 +207,7 @@ class LifeMixin:
         return summary
 
     def act_build(self, a, imp):
-        bid = self.resolve_building(a.get("building"))
-        if not bid or bid not in self.blueprints():
-            bp = ", ".join(self.blueprints()) or "none"
-            return f"I don't have a blueprint for that. Blueprints I can build: {bp}."
-        p = self._plot_arg(a)
-        if p is None or p not in self.empty_plots():
-            return f"Plot {a.get('plot')} isn't free. Empty plots: {', '.join(str(i + 1) for i in self.empty_plots())}."
-        cons = self.constructions()
-        cons[bid] = {"plot": p, "done": time.time() + BUILD_HOURS * 3600}
-        self.db.set("construction", cons)
-        name = BUILDINGS[bid]["name"]
-        self.add_event("build", f"🏗 {self.name} started building the {name}", f"On plot {p + 1}, about {BUILD_HOURS} hours.")
-        return f"I chose plot {p + 1} for the {name}. Construction has started and takes about {BUILD_HOURS} hours."
+        return "Every building is already built. I can move one to another plot with move_building if I want."
 
     def act_move_building(self, a, imp):
         bid = self.resolve_building(a.get("building"))
@@ -234,11 +222,10 @@ class LifeMixin:
         lay = self.layout()
         old = self.plot_of(bid)
         del lay[old]
+        lay[p] = bid
         self.save_layout(lay)
-        cons = self.constructions()
-        cons[bid] = {"plot": p, "done": time.time() + BUILD_HOURS * 3600}
-        self.db.set("construction", cons)
-        return f"I paid {cost} credits to move the {BUILDINGS[bid]['name']} from plot {old + 1} to plot {p + 1}. Rebuilding takes {BUILD_HOURS} hours."
+        self.add_event("build", f"🚚 {self.name} moved the {BUILDINGS[bid]['name']}", f"From plot {old + 1} to plot {p + 1}.")
+        return f"I paid {cost} credits to move the {BUILDINGS[bid]['name']} from plot {old + 1} to plot {p + 1}. It's standing there now."
 
     # ================================================================ sleep and day/night
     def bedtime(self):

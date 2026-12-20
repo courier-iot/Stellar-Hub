@@ -18,7 +18,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import interiors
+from . import interiors, models
 from urllib.parse import parse_qs, urlparse
 
 from .osutil import find_exe, run_quiet
@@ -204,6 +204,16 @@ def make_server(agent, host, port, pair_code):
                                       "text/plain", 403)
                 with open(os.path.join(HERE, "dashboard.html"), encoding="utf-8") as f:
                     return self._send(worlds.reword(f.read()), "text/html")
+            m = re.fullmatch(r"/viewer3d/((?:vendor/)?[a-z0-9_.-]{1,60}\.(?:js|html|css))", u.path)
+            if m:                                           # v0.16: the 3D viewer's own files (dashboard only)
+                if not self._local():
+                    return self._send("Not here.", "text/plain", 403)
+                p = os.path.join(HERE, "viewer3d", *m.group(1).split("/"))
+                if ".." in m.group(1) or not os.path.isfile(p):
+                    return self._send("Not found.", "text/plain", 404)
+                ctype = {"js": "text/javascript", "html": "text/html", "css": "text/css"}[p.rsplit(".", 1)[1]]
+                with open(p, "rb") as f:
+                    return self._send(f.read(), ctype)
             if u.path == "/api/me":
                 self.who = self._identity(qs)
                 if self.who is None:
@@ -232,6 +242,30 @@ def make_server(agent, host, port, pair_code):
                 return self._json(room) if room else self._json({"error": "no such room"}, 404)
             if u.path == "/api/world":
                 return self._json(agent.world())
+            if u.path == "/api/live":                      # v0.17: the play-by-play (owner only)
+                def num(k):
+                    try:
+                        return int((qs.get(k) or ["0"])[0])
+                    except ValueError:
+                        return 0
+                return self._json(agent.live_feed(num("after"), max(1, min(500, num("limit") or 300)), num("before") or None))
+            if u.path == "/api/models":                    # v0.16: which 3D models exist for this world
+                return self._json(models.manifest(agent.data_dir, worlds.current()))
+            m = re.fullmatch(r"/models/([a-z]+)/([a-z0-9_]{1,40})\.glb", u.path)
+            if m:
+                p = models.path_for(agent.data_dir, worlds.current(), m.group(1), m.group(2))
+                if not p:
+                    return self._json({"error": "no such model"}, 404)
+                with open(p, "rb") as f:
+                    data = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "model/gltf-binary")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                self.wfile.write(data)
+                return None
             if u.path == "/api/worlds":
                 from .life import EVENT_TYPES
                 return self._json({"current": worlds.current(), "choices": worlds.choices(),

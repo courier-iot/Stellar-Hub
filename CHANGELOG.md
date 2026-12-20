@@ -2,6 +2,32 @@
 
 Stellar Hub's update manager shows the entries newer than the version you have.
 
+## v0.17.0
+- Added: the play-by-play. A live, step-by-step account of everything the resident does, on the dashboard's Today tab and in a new Live tab in Hub Connect S. Each turn is one card: how it feels when the turn starts (mood and most pressing needs), what it thinks of how its last action went, what it's thinking, why it chose this over everything else, what it hopes will come of it, the decision (tap "details" for exactly what it asked for), then every step: walking between buildings, each Wikipedia and web search with the results it found, every page it opened, every AI call (with what the model answered), every credit earned or spent, events, reflections and milestones, and finally how it turned out. Things that happen between turns are kept too. It updates by itself every few seconds and marks the turn that's happening right now.
+- Added: "show small steps" switch to hide AI calls, credits and walking when you only want the story.
+- Changed: every turn the resident now says why it picked its action, what it hopes for, and looks back on how its last action went (in the same AI call, so no extra calls). Its look back is also kept as a memory, so it learns from it.
+- Changed: the resident's decision now sees what happened with its last action directly.
+- Removed: nothing. The Life feed (its memories) stays where it was.
+
+## v0.16.1
+- Added: real ground. Each world has its own land around the town: the Moon is grey regolith with craters, rolling dunes, rocks, glowing crystals and blinking survey beacons; the Enchanted Forest is green hills with pine and round trees, bushes, flowers, glowing mushrooms and fireflies at night; the Ocean is an island with grassy middle, sandy beaches, palms, shells, rocks, gulls and a moving sea with foam at the shore.
+- Added: street lamps along every road and the Home road. They light up at night, and the plaza gets real lamplight.
+- Added: drifting clouds over the forest and ocean, and floating dust (or special-season sparkles) near the ground.
+- Added: seasons on the land: snow in winter, orange leaves in autumn, more flowers in spring.
+- Changed: buildings stand on paved pads, roads and the plaza take each world's colours (dark asphalt on the Moon, dirt paths in the forest, sandstone on the ocean), and each world has its own haze.
+- Removed: the flat tiled ground.
+
+## v0.16.0
+- Added: the colony is 3D. The dashboard and Hub Connect S share one new 3D viewer: drag to turn, scroll or pinch to zoom, right-drag or two fingers to pan, and the camera follows the resident (Recenter brings it back). Day and night light, sun and stars, glowing windows and roof beacons, space weather (auroras, meteors, comets, stardust, dust storms, eclipses), traffic, pets, visitors, decor and the trader ship are all in 3D. Inside views are 3D rooms, and the dashboard can now follow the resident inside too (Go inside / Follow buttons under the colony).
+- Added: Blender models. Drop .glb files into models/<world>/<kind>/ (in the hub's data folder, or desktop/models in the repo) and they replace the block models within seconds, no restart. Named materials light windows, blink beacons, take paint jobs and the resident's colours; animations named idle, walk, sleep, wave, dance… play by themselves. MODELS.md lists every file name, the Blender export settings and free CC0 model packs to start from.
+- Added: anything without a model is drawn as a block model built from its pixel art, so the colony is complete from day one.
+- Changed: the colony is a flat town. The Home Dome stands in a plaza, the other buildings stand around it in two rings facing the plaza, joined by winding ring roads, side roads and connectors. The resident and pets walk the roads; bots patrol the ring road.
+- Changed: every building is built and open from the start. Nothing to unlock, buy or construct. Older colonies get every missing building placed on the free plot nearest Home, and anything still under construction is finished.
+- Changed: moving a building still costs 1,500 credits but happens at once (no rebuilding).
+- Removed: unlocking buildings (Unlock buttons, unlock purchases, unlocking by approving an access request), blueprints and construction.
+- Removed: the Upper Street deck and its lift. Plots 16-30 are now the town's outer ring and are open from the start.
+- Removed: the old 2D pixel viewers on the dashboard and in the app.
+
 ## v0.15.1
 - Added: hear every voice before choosing. Hub tab → Voice lists eight natural voices (amy, ryan, lessac, joe, alba, cori, jenny, northern), each with a ▶ sample button, and stays visible after Piper is installed. Picking a new voice downloads just that voice.
 - Added: a building guide. Colony tab → Building guide, and in Hub Connect S, tap any building in the town to see what it is, whether it's open, and what your resident can do there.

@@ -36,6 +36,7 @@ COLOUR_PRICE, FORM_PRICE, POTS_PRICE, MAX_POTS = 10, 40, 30, 12
 class ColonyMixin:
     # ================================================================ events
     def add_event(self, kind, title, body="", ref_id=None):
+        self.live("event", title, body or None)
         return self.db.x("INSERT INTO events(ts, kind, ref_id, title, body) VALUES(?,?,?,?,?)",
                          (time.time(), kind, ref_id, title[:200], (body or "")[:1000]))
 
@@ -48,6 +49,7 @@ class ColonyMixin:
         if not amount:
             return
         self.db.set("credits", self.credits() + amount)
+        self.live("credits", f"{'+' if amount > 0 else '−'}{abs(amount)} credits: {reason} (now {self.credits()})")
         self.db.x("INSERT INTO ledger(ts, amount, reason) VALUES(?,?,?)", (time.time(), amount, reason[:200]))
 
     def spend(self, amount, reason):
@@ -77,10 +79,8 @@ class ColonyMixin:
     def shop_text(self):
         decor = ", ".join(f"decor:{n} ({p})" for n, p in sprites.DECOR_PRICES.items()) + \
             "; furniture for inside any building: " + self.decor_shop_text()
-        unlocks = ", ".join(f"unlock:{bid} ({b['unlock_price']})" for bid, b in BUILDINGS.items()
-                            if b.get("unlockable") and self.is_locked(bid))
         return (f"{decor}; {self.style_shop_text()}; seeds:<species> by tier (common 3, uncommon 10, rare 25, legendary 60); "
-                f"pots (+2 pots, {POTS_PRICE}){'; ' + unlocks if unlocks else ''}")
+                f"pots (+2 pots, {POTS_PRICE})")
 
     def act_browse_store(self, a, imp):
         debt = " I'm in debt, so I can't buy anything until it's paid back." if self.credits() < 0 else ""
@@ -161,7 +161,7 @@ class ColonyMixin:
             bid = self.resolve_building(name)
             b = BUILDINGS.get(bid or "", {})
             if not bid or not b.get("unlockable"):
-                return f"'{name}' isn't something I can unlock."
+                return f"Every building is already open to me. Nothing to unlock." if bid else f"'{name}' isn't something I can unlock."
             if not self.is_locked(bid):
                 return f"The {b['name']} is already open to me."
             price = b["unlock_price"]
@@ -636,20 +636,25 @@ class ColonyMixin:
         material, sources, links = [], [], []
         if "internet_cafe" in self.closed_buildings() or self.storm():
             return None, None, [], []
+        self.live("search", f"Searches Wikipedia for “{topic}”.")
         try:
             for title in web_tools.wiki_search(topic, 2):
                 ext = web_tools.wiki_extract(title)
                 if ext:
                     material.append(f"[Wikipedia: {title}]\n{ext}")
                     sources.append(f"https://en.wikipedia.org/wiki/{title.replace(' ', '_')}")
+                    self.live("page", f"Reads the Wikipedia article “{title}”.", sources[-1])
         except Exception as e:
             material.append(f"(Wikipedia unavailable: {e})")
+            self.live("search", f"Wikipedia didn't answer: {e}")
+        self.live("search", f"Searches the web for “{topic}”.")
         try:
             links = web_tools.ddg_search(topic, 5)
             if links:
                 material.append("[Search results]\n" + "\n".join(f"- {l['title']} ({l['url']})" for l in links))
+                self.live("search", f"Found {len(links)} results.", "\n".join(f"{l['title']} — {l['url']}" for l in links))
         except Exception:
-            pass
+            self.live("search", "The web search didn't answer.")
         if not sources and not links:
             return None, None, [], []
         summary, follow = self._summarize("\n\n".join(material)[:max_chars], topic)

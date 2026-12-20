@@ -43,6 +43,9 @@ android {
         }
     }
 
+    // v0.16: the 3D colony viewer is shared with the desktop dashboard and bundled as app assets
+    sourceSets["main"].assets.srcDir(rootProject.file("../desktop/town/viewer3d"))
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

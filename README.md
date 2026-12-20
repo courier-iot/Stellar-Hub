@@ -1,7 +1,8 @@
 # Stellar Hub
 
 A tiny space colony where a self-developing AI lives. It remembers, reflects, learns from the
-internet, sends you requests, and grows over time. It's drawn in 16-bit pixel art.
+internet, sends you requests, and grows over time. Its colony is a small 3D town (Blender models, or block models built
+from the original 16-bit pixel art until a model exists: see [MODELS.md](MODELS.md)).
 
 - **Stellar Hub** (`desktop/`): the AI's brain plus the town viewer. Runs on your Linux PC with Ollama.
 - **Hub Connect S** (`android/`): the phone app. Watch the colony, follow your resident inside its buildings, and answer requests from anywhere over Tailscale.
@@ -22,7 +23,7 @@ Every push to `main` builds everything and publishes a release named `vX.Y.Z`, u
      If a model has been renamed, it falls back to the next choice.
    - checks the extras: bubblewrap (Hangar sandbox), mpv (Radio music), Tailscale (phone) and your music folder.
    - asks before anything that needs your password. Use `./setup.sh --check` to only report, or `--yes` to accept everything.
-3. Start it: `./start.sh`. Your browser opens **http://localhost:8080** with the live pixel colony.
+3. Start it: `./start.sh`. Your browser opens **http://localhost:8080** with the live 3D colony.
 
 If `./setup.sh` or `./start.sh` says "permission denied", run `chmod +x *.sh` once in that folder.
 GitHub's web uploader drops that flag.
@@ -128,32 +129,29 @@ world you pick. The old one is moved to `resets/<date-time>/`, not deleted: stop
 
 ## The colony
 
-| Building | What it does | Unlock price |
-|---|---|---|
-| Home Dome | Journal, rewrite its personality, rest. Decorations it buys appear outside. | open |
-| Observatory Library | Notes and everything it has learned | open |
-| Uplink Café | Web research (Wikipedia + DuckDuckGo). Daily limit; you can close it. | open |
-| Relay Post | Requests, **questions** and letters between you and it | open |
-| Credit Vault | Its colony credits and the shop | open |
-| Hydro Greenhouse | 32 plants in 4 rarity tiers, each with its own watering, feeding and light routine. Neglected plants wilt. | 60 |
-| Radio Tower | Plays songs from your music folder out loud on the PC (not during quiet hours), and broadcasts colony logs to your phone | 80 |
-| Archive Vault | Turns old memories into chapters of its life story | 70 |
-| Nova Salon | Change form (star spirit, robot, person) and colours | 50 |
-| Starlight Gallery | Paint pixel paintings and hang the best on its 12 walls (the newest is shown on its front) | 90 |
-| Low-G Park | Write poems and stories, relax (sometimes finding curios), puzzles, and **chess with you** | 60 |
-| Curio Exchange | Sell spare curios, fill collectors' wanted orders, trade 5 up into 1 of the next rarity, run 6-hour auctions | 80 |
-| Radio Studio *(Radio Tower upgrade)* | Compose chiptune songs and play them on the radio | 120 |
-| Orbital Station *(Spaceport upgrade)* | Turns what it studied into tests, then re-tests itself from memory on a spaced schedule | 300 |
-| Spaceport | Research expeditions: it leaves for 1-8 hours, studies a topic in stages, and comes back with a report | 150 |
-| Fabrication Hangar | Writes Python programs. **You approve each one**, then it runs in a sandbox with no internet and only its own folder. | 200 |
+| Building | What it does |
+|---|---|
+| Home Dome | Journal, rewrite its personality, rest. Decorations it buys appear outside. |
+| Observatory Library | Notes and everything it has learned |
+| Uplink Café | Web research (Wikipedia + DuckDuckGo). Daily limit; you can close it. |
+| Relay Post | Requests, **questions** and letters between you and it |
+| Credit Vault | Its colony credits and the shop |
+| Hydro Greenhouse | 32 plants in 4 rarity tiers, each with its own watering, feeding and light routine. Neglected plants wilt. |
+| Radio Tower | Plays songs from your music folder out loud on the PC (not during quiet hours), and broadcasts colony logs to your phone |
+| Archive Vault | Turns old memories into chapters of its life story |
+| Nova Salon | Change form (star spirit, robot, person) and colours |
+| Starlight Gallery | Paint pixel paintings and hang the best on its 12 walls (the newest is shown on its front) |
+| Low-G Park | Write poems and stories, relax (sometimes finding curios), puzzles, and **chess with you** |
+| Curio Exchange | Sell spare curios, fill collectors' wanted orders, trade 5 up into 1 of the next rarity, run 6-hour auctions |
+| Radio Studio *(Radio Tower upgrade)* | Compose chiptune songs and play them on the radio |
+| Orbital Station *(Spaceport upgrade)* | Turns what it studied into tests, then re-tests itself from memory on a spaced schedule |
+| Spaceport | Research expeditions: it leaves for 1-8 hours, studies a topic in stages, and comes back with a report |
+| Fabrication Hangar | Writes Python programs. **You approve each one**, then it runs in a sandbox with no internet and only its own folder. |
 
-**Plots:** the colony has 15 plots along the walkway, with the Home Dome fixed in the middle (plot 8).
-On its first day the resident decides where its starting buildings go. Every building it gets after that
-arrives as a **blueprint**: it picks an empty plot and builds it from Home, which takes about 2 hours with
-scaffolding up. Moving a finished building costs **1,500 credits** (`move_cost` in config.json).
-
-**Unlocking:** locked buildings become blueprints when (1) you press **Unlock** on the dashboard or in the app's Hub tab,
-(2) you **approve** its access request for that building, or (3) it buys access with credits at the Credit Vault.
+**The town:** every building stands and is open from the very first day. The Home Dome sits in the middle of a
+plaza; plots 1-15 make a ring around it along a ring road, and plots 16-30 an outer ring further out. On its first
+day the resident decides which plot each building stands on. Moving a building later costs **1,500 credits**
+(`move_cost` in config.json) and happens at once. You can still close any building for a while (except Home and the Relay Post).
 
 **Sleep, day and night:** the colony follows your PC's clock. Its star crosses the sky by day, and the lights come on at night.
 The resident picks its own bedtime (8-10 hours). While it sleeps it makes no AI calls, apart from one dream per night
@@ -200,7 +198,6 @@ You can also start one yourself from the dashboard.
 | Seeds | 3 / 10 / 25 / 60 by rarity |
 | 2 more greenhouse pots | 30 |
 | Salon: new colours / new form | 10 / 40 |
-| Building unlocks | 50-300 |
 | Home Dome floor 2 / 3 / 4 | 150 / 300 / 600 |
 | Trader goods | varies |
 | Moving a building | 1,500 |
@@ -240,11 +237,14 @@ switch views, and **Follow** to turn automatic following on or off. **▶ Take a
 **Curio sets and the Museum:** 64 of the 192 curios belong to sets of 2-4. A complete set pays a bonus, fits in one
 showcase spot, and can be donated to the Stellar Museum (reputation and a daily stipend) or sold to its curator.
 
-**Upper Street:** when every plot is taken, the resident can buy a raised deck with 14 more plots, reached by a lift.
+
+**Play-by-play:** the dashboard's Today tab (and the app's Live tab) shows every turn step by step: its mood, what it
+thinks of its last action, what it's thinking, why it chose what it did, what it hopes for, every search, page, AI call and
+credit, and the result. Only the owner sees it, because it includes private thoughts.
 
 **Monitor:** the dashboard's Monitor tab (and the app's Hub tab) flags anything unusual with pets, money or the model.
 
-**Pets:** once the Pet Shop is unlocked and built, the resident can adopt up to six helper pets (each costs 50% more than the last, back to the base price whenever a slot opens), train each one
+**Pets:** the resident can adopt up to six helper pets (each costs 50% more than the last, back to the base price whenever a slot opens), train each one
 for a single job, and decide how many shifts a day it works. Pets need rest, food and attention. Overworked pets get
 sick, injured, then critical: the resident can rescue a critical pet at a steep price (even into debt), or the Welfare
 Office takes it away with a fine. Simple jobs are plain code; thinking jobs use a small "pet brain" model

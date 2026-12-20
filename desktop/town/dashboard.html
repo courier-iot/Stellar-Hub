@@ -28,7 +28,9 @@
   section.wide { grid-column: 1 / -1; padding:10px; }
   h2 { margin:0 0 10px; font-size:13px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); }
   h2.sub { margin-top:14px; }
-  #town { width:100%; aspect-ratio:812/216; display:block; image-rendering:pixelated; image-rendering:crisp-edges; background:#000; border-radius:8px; }
+  #town { width:100%; aspect-ratio:16/7; max-height:62vh; display:block; background:#000; border-radius:8px; overflow:hidden; position:relative; }
+  #townbar { display:flex; gap:6px; padding:8px 0 0; flex-wrap:wrap; }
+  #townbar .hint { color:var(--dim); font-size:12px; align-self:center; margin-left:auto; }
   #caption { padding:8px 4px 2px; color:var(--dim); }
   #caption b { color:var(--text); }
   button { background:var(--accent); color:#05060d; border:0; border-radius:8px; padding:7px 12px; font-weight:600; cursor:pointer; }
@@ -46,6 +48,17 @@
   .bar > div { height:100%; background:linear-gradient(90deg, var(--accent), var(--pink)); }
   .bar.health > div { background:linear-gradient(90deg, var(--bad), var(--warn), var(--good)); background-size:300% 100%; }
   .item { border-top:1px solid var(--line); padding:9px 0; }
+  .turncard { border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin:0 0 10px; background:rgba(255,255,255,.015); }
+  .turncard.now { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
+  .turncard h3 { margin:0 0 6px; font-size:13px; color:var(--dim); font-weight:600; display:flex; gap:8px; }
+  .lv { display:grid; grid-template-columns:22px 1fr auto; gap:6px; padding:3px 0; align-items:start; }
+  .lv .ic { text-align:center; } .lv .tm { color:var(--dim); font-size:11px; white-space:nowrap; }
+  .lv.small { opacity:.62; font-size:12.5px; }
+  .lv.big .tx { font-weight:600; }
+  .lv .lab { color:var(--dim); margin-right:4px; }
+  .lv details { grid-column:2 / 4; } .lv details summary { color:var(--dim); cursor:pointer; font-size:12px; }
+  .lv pre { white-space:pre-wrap; word-break:break-word; font-size:11.5px; background:#080a18; border-radius:6px; padding:6px 8px; margin:4px 0 0; max-height:220px; overflow:auto; }
+  @keyframes pulse { 0%,100% { opacity:.4 } 50% { opacity:1 } } .pulse { animation:pulse 1.2s infinite; }
   .item:first-child { border-top:0; }
   .meta { color:var(--dim); font-size:12px; }
   .tag { display:inline-block; font-size:11px; padding:1px 7px; border-radius:10px; border:1px solid var(--line); color:var(--dim); margin-right:4px; }
@@ -103,12 +116,24 @@
   <section class="wide" id="modelwarn" style="display:none; border-color:var(--warn)"></section>
   <section class="wide" id="updatebar" style="display:none; border-color:var(--accent)"></section>
   <section class="wide">
-    <canvas id="town" width="812" height="216"></canvas>
+    <div id="town"></div>
+    <div id="townbar">
+      <button class="ghost" id="townInside" onclick="townInside()" disabled>Go inside ▶</button>
+      <button class="ghost" id="townFollow" onclick="townFollow()">Follow: ON</button>
+      <button class="ghost" onclick="Town.impl && Town.impl.recenter()">⌖ Recenter</button>
+      <span class="hint">Drag to turn · scroll to zoom · right-drag to pan · click a building to read about it</span>
+    </div>
     <div id="caption">Loading the colony…</div>
   </section>
 </div>
 
 <main class="pane" data-pane="today">
+  <section class="wide">
+    <h2 style="display:flex;align-items:center;gap:10px">Play-by-play <span id="livestate" class="meta" style="text-transform:none;letter-spacing:0"></span>
+      <label class="meta" style="margin-left:auto;text-transform:none;letter-spacing:0"><input type="checkbox" id="liveSmall" onchange="renderLive()" checked>show small steps (AI calls, credits, walking)</label></h2>
+    <div id="live" class="scroll" style="max-height:520px"></div>
+    <div class="row"><button class="ghost" onclick="loadOlderLive()">Show older turns</button></div>
+  </section>
   <section>
     <h2>Resident</h2>
     <div id="status" class="meta">Loading…</div>
@@ -528,257 +553,47 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;
 const when = ts => ts ? new Date(ts * 1000).toLocaleString([], {month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"}) : "—";
 const api = (p, body) => fetch(p, body === undefined ? {} : {method:"POST", headers:{"Content-Type":"application/json", "X-Stellar-Hub": "1"}, body:JSON.stringify(body)}).then(r => r.json());
 
-/* ------------------------------------------------------------ pixel colony viewer */
+/* ------------------------------------------------------------ 3D colony viewer (v0.16, see viewer3d/town3d.js) */
 const Town = {
-  ctx: document.getElementById("town").getContext("2d"),
-  world: null, sprites: {}, x: null, targetX: null, location: null, away: false,
-  emote: null, daylight: null, event: null, asleep: false,
+  world: null, creator: null, impl: null, status: null,
   toRGBA(hex) { const n = parseInt(hex.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255, 255]; },
-  bake(rows, pal) {
-    const h = rows.length, w = rows[0].length, c = document.createElement("canvas");
-    c.width = w; c.height = h;
-    const g = c.getContext("2d"), img = g.createImageData(w, h);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const ch = rows[y][x]; if (ch === ".") continue;
-      img.data.set(pal[ch] || [255, 0, 255, 255], (y * w + x) * 4);
-    }
-    g.putImageData(img, 0, 0); return c;
+  async setWorld(w) { this.world = w; if (this.impl) await this.impl.setWorld(w); },
+  applyStatus(s) {
+    this.status = s; const t = this.impl; if (!t || !t.world) return;
+    t.setAway(!!s.away); t.setOrbit(!!s.in_orbit); t.setMood(s.mood, s.hour, s.asleep);
+    t.setLife(s.emote, s.daylight, s.event && s.event.type);
+    const room = s.interior || {};
+    t.setListening(!!room.listening);
+    t.setPlace(s.location, s.prev_location, s.last_turn || 0, room.action || null, room.version || null);
+    townButtons();
   },
-  setWorld(w) {
-    const pal = {}; for (const k in w.palette) pal[k] = this.toRGBA(w.palette[k]);
-    const cv = document.getElementById("town");
-    if (cv.width !== w.w) { cv.width = w.w; cv.height = w.h; }
-    this.world = w;
-    this.sprites.bg = this.bake(w.background, pal);
-    this.sprites.buildings = w.buildings.map(b => ({...b, img: this.bake(b.sprite, pal)}));
-    this.sprites.deck = w.upper ? this.bake(w.upper.sprite, pal) : null;
-    this.sprites.decor = (w.decor || []).map(d => ({...d, img: this.bake(d.sprite, pal)}));
-    this.sprites.visitors = (w.visitors || []).map(d => ({...d, img: this.bake(d.sprite, pal)}));
-    const old = {}; (this.sprites.pets || []).forEach(p => old[p.id] = p.cx);
-    this.sprites.pets = (w.pets || []).map(p => ({...p, imgs: p.frames.map(f => this.bake(f, pal)), cx: old[p.id] ?? p.x}));
-    this.sprites.frames = w.resident.frames.map(f => this.bake(f, pal));
-    this.sprites.emotes = {}; for (const k in (w.emotes || {})) this.sprites.emotes[k] = this.bake(w.emotes[k], pal);
-    this.sprites.ship = w.trader_ship ? this.bake(w.trader_ship, pal) : null;
-    this.sprites.station = w.station ? this.bake(w.station.sprite, pal) : null;
-    if (this.location) this.targetX = this.door(this.location);
-  },
-  bld(id) {
-    if (this.world && this.world.aliases && this.world.aliases[id]) id = this.world.aliases[id];
-    return this.world && this.world.buildings.find(b => b.id === id);
-  },
-  door(id) { const b = this.bld(id); return b ? b.door_x : this.world.w / 2; },
-  feetOf(id) { const b = this.bld(id); return b && b.feet_y ? b.feet_y : this.world.resident.feet_y; },
-  setLocation(loc, prev, lastTurn) {
-    if (!this.world || loc === this.location) return;
-    const fresh = lastTurn && (Date.now() / 1000 - lastTurn) < 120;
-    if (this.x === null) {
-      const from = fresh && prev ? prev : loc;
-      this.x = this.door(from); this.feet = this.feetOf(from); this.level = (this.bld(from) || {}).level || 0;
-    }
-    this.location = loc; this.targetX = this.door(loc);
-  },
-  px(c, x, y, w, h, col) { c.fillStyle = col; c.fillRect(Math.round(x), Math.round(y), w, h); },
-  hash(a, b) { const n = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return n - Math.floor(n); },
-  /* building life: windows switching on and off at night, blinking roof beacons */
-  life(c, b, t) {
-    if (b.variant !== "open") return;
-    if (this.world.night) (b.windows || []).forEach((wn, i) => {
-      if (this.hash(b.plot * 13 + i, Math.floor(t / 9000 + i * 0.31)) < 0.18) this.px(c, b.x + wn[0], b.y + wn[1], wn[2], wn[3], "#151a33");
-    });
-    if (b.beacon && (b.roof_light || b.plot % 3 === 0)) {
-      const col = (this.world.roof_lights || {})[b.roof_light] || "#ff5d73";
-      const on = Math.floor((t + b.plot * 377) / (b.roof_light ? 700 : 1100)) % 2;
-      if (on) { this.px(c, b.x + b.beacon[0], b.y + b.beacon[1], 1, 1, col);
-        c.globalAlpha = .3; this.px(c, b.x + b.beacon[0] - 1, b.y + b.beacon[1] - 1, 3, 3, col); c.globalAlpha = 1; }
-    }
-  },
-  /* traffic: maintenance bots, delivery drones, the cargo shuttle and the lift car */
-  traffic(c, t, w) {
-    const tr = w.traffic || {};
-    for (let i = 0; i < (tr.bots || 0); i++) {                 // maintenance bot trundling along the walkway
-      const span = w.w - 40, p = ((t / (26000 + i * 7000)) + i * 0.43) % 2, x = 20 + (p < 1 ? p : 2 - p) * span, y = 187;
-      this.px(c, x, y, 6, 4, "#a7b0d3"); this.px(c, x + 1, y + 1, 4, 1, "#353e6e");
-      this.px(c, x + (p < 1 ? 5 : 0), y + 1, 1, 1, Math.floor(t / 300) % 2 ? "#4fe0a5" : "#1f8a68");
-      this.px(c, x, y + 4, 2, 1, "#07080f"); this.px(c, x + 4, y + 4, 2, 1, "#07080f");
-      this.px(c, x + 2, y - 2, 1, 2, "#6b7399"); this.px(c, x + 2, y - 3, 1, 1, "#ffd86b");
-    }
-    const store = this.bld("store");
-    for (let i = 0; i < (tr.drones || 0) && store; i++) {      // delivery drones from the store to the buyers
-      const dest = this.bld(i === 0 && tr.delivery ? tr.delivery : ["home", "greenhouse", "mech_shop", "pet_shop", "gallery"][i % 5]) || this.bld("home");
-      if (!dest) break;
-      const p = ((t / 9000) + i * 0.29) % 1, back = p > .5, q = back ? (1 - p) * 2 : p * 2;
-      const x = store.door_x + (dest.door_x - store.door_x) * q, y = store.y - 6 - Math.sin(q * Math.PI) * 20 + Math.sin(t / 120 + i) * 0.6;
-      this.px(c, x - 3, y, 7, 1, "#6b7399"); this.px(c, x - 1, y + 1, 3, 2, "#5ef2ff");
-      if (Math.floor(t / 90) % 2) { this.px(c, x - 4, y - 1, 2, 1, "#eef1ff"); this.px(c, x + 3, y - 1, 2, 1, "#eef1ff"); }
-      if (!back) this.px(c, x - 1, y + 3, 3, 2, "#8f6a4c");
-    }
-    if (tr.shuttle) {                                          // the cargo shuttle crossing high above
-      const p = (t / 60000) % 1.4; if (p < 1) { const x = -30 + p * (w.w + 60), y = 22 + Math.sin(p * 6) * 2;
-        this.px(c, x, y, 16, 4, "#a7b0d3"); this.px(c, x + 12, y + 1, 4, 2, "#5ef2ff"); this.px(c, x - 2, y + 1, 2, 2, Math.floor(t / 150) % 2 ? "#ff9f43" : "#ffd86b");
-        this.px(c, x + 3, y + 4, 8, 1, "#6b7399"); }
-    }
-    if (tr.lift && w.upper) {                                  // the lift car gliding between levels
-      const top = w.upper.feet_y, bot = w.resident.feet_y, p = (Math.sin(t / 5000) + 1) / 2, y = top + (bot - top) * p;
-      this.px(c, w.upper.lift_x - 5, y - 2, 10, 2, "#5ef2ff"); c.globalAlpha = .25; this.px(c, w.upper.lift_x - 5, y - 12, 10, 10, "#5ef2ff"); c.globalAlpha = 1;
-    }
-  },
-  /* space weather */
-  weather(c, t, w, ev) {
-    if (ev === "stardust") for (let i = 0; i < 60; i++) {
-      const x = (i * 97 + t / 60 * (0.5 + (i % 5) / 10)) % w.w, y = ((i * 53) + t / (40 + i % 7 * 6)) % w.h;
-      c.globalAlpha = .4 + .4 * Math.sin(t / 300 + i); this.px(c, x, y, 1, 1, i % 4 ? "#ffd86b" : "#eef1ff");
-    }
-    if (ev === "dust_storm") {
-      c.fillStyle = "rgba(143,106,76," + (.22 + .06 * Math.sin(t / 700)) + ")"; c.fillRect(0, 0, w.w, w.h);
-      for (let i = 0; i < 90; i++) { const x = (i * 131 + t / 3) % (w.w + 40) - 20, y = (i * 37) % w.h;
-        c.globalAlpha = .35; this.px(c, x, y, 5 + i % 4, 1, i % 3 ? "#8f6a4c" : "#a7b0d3"); }
-    }
-    if (ev === "comet") {
-      const p = (t / 90000) % 1, cx = -20 + p * (w.w + 40), cy = 20 + p * 40;
-      for (let i = 0; i < 40; i++) { c.globalAlpha = (1 - i / 40) * .6;
-        this.px(c, cx - i * 2.2, cy - i * 0.8 + Math.sin(i + t / 200) * 0.6, 2, 1, i % 3 ? "#bff9ff" : "#5ef2ff"); }
-      c.globalAlpha = 1; this.px(c, cx, cy - 1, 3, 3, "#ffffff");
-    }
-    c.globalAlpha = 1;
-  },
-  /* idle animations, chosen by mood, time of day and place */
-  idle(t) {
-    if (!this._idle || t > this._idle.until) {
-      const h = this.hour ?? 12, loc = this.location, pick = [];
-      if (this.listening) pick.push("dance", "dance", "dance");
-      if (h >= 21 || h < 7 || this.mood === "low") pick.push("doze", "yawn");
-      if (["library", "archive", "station"].includes(loc)) pick.push("read", "read");
-      if (this.mood === "happy" || this.mood === "joyful") pick.push("wave", "stretch");
-      pick.push("look", "look", "stretch", "none", "none");
-      if (this._wave) { pick.length = 0; pick.push("wave"); this._wave = false; }
-      this._idle = {kind: pick[Math.floor(Math.random() * pick.length)], start: t, until: t + 6000 + Math.random() * 6000};
-    }
-    return this._idle;
-  },
-  accessory(c, kind, fx, fy, t, flip) {
-    if (!kind) return;
-    if (kind === "antenna_cap") { this.px(c, fx + 7, fy - 3, 1, 4, "#a7b0d3"); this.px(c, fx + 6, fy - 5, 3, 2, Math.floor(t / 400) % 2 ? "#ff5d73" : "#ffd86b"); this.px(c, fx + 4, fy + 1, 8, 1, "#ff5d73"); }
-    if (kind === "beanie") { this.px(c, fx + 4, fy + 1, 8, 3, "#ff5d73"); this.px(c, fx + 4, fy + 3, 8, 1, "#9a2a44"); this.px(c, fx + 7, fy - 1, 2, 2, "#eef1ff"); }
-    if (kind === "crown") { for (const k of [4, 7, 10]) this.px(c, fx + k, fy - 1, 2, 3, "#ffd86b"); this.px(c, fx + 4, fy + 2, 8, 1, "#ffd86b"); this.px(c, fx + 7, fy + 1, 2, 1, "#ff4fd8"); }
-    if (kind === "bubble_helmet") { c.strokeStyle = "rgba(94,242,255,.7)"; c.lineWidth = 1; c.beginPath(); c.arc(fx + 8, fy + 8, 10, 0, 7); c.stroke(); this.px(c, fx + 3, fy + 2, 2, 1, "#ffffff"); }
-    if (kind === "scarf") { this.px(c, fx + 3, fy + 10, 10, 2, "#4fe0a5"); this.px(c, flip ? fx + 3 : fx + 11, fy + 12, 2, 4 + (Math.floor(t / 300) % 2), "#4fe0a5"); }
-    if (kind === "comet_trail") { for (let k = 1; k < 9; k++) { c.globalAlpha = 1 - k / 9;
-      this.px(c, flip ? fx + 16 + k * 2 : fx - k * 2, fy + 8 + Math.sin(t / 150 + k) * 2, 1, 1, k % 2 ? "#ff4fd8" : "#5ef2ff"); } c.globalAlpha = 1; }
-  },
-  draw(t) {
-    const c = this.ctx, w = this.world;
-    c.imageSmoothingEnabled = false;
-    if (w) {
-      c.drawImage(this.sprites.bg, 0, 0);
-      const ev = this.event && this.event.type;
-      if (this.daylight !== null) {                     // the colony's star crossing the sky by day
-        const sx = 20 + this.daylight * (w.w - 40), sy = 70 - Math.sin(Math.PI * this.daylight) * 52;
-        c.fillStyle = "rgba(255,216,107,.10)"; c.beginPath(); c.arc(sx, sy, 22, 0, 7); c.fill();
-        c.fillStyle = "rgba(255,216,107,.25)"; c.beginPath(); c.arc(sx, sy, 13, 0, 7); c.fill();
-        c.fillStyle = ev === "eclipse" ? "#120f2b" : "#ffe9a8"; c.beginPath(); c.arc(sx, sy, 8, 0, 7); c.fill();
-        if (ev === "eclipse") { c.strokeStyle = "#ffd86b"; c.lineWidth = 1; c.beginPath(); c.arc(sx, sy, 8.5, 0, 7); c.stroke(); }
-        c.fillStyle = "rgba(120,90,200,.10)"; c.fillRect(0, 0, w.w, 138);
-      }
-      if (ev === "solar_storm") {                      // aurora curtains
-        for (let band = 0; band < 3; band++) {
-          c.fillStyle = band === 1 ? "rgba(255,79,216,.18)" : "rgba(79,224,165,.18)";
-          for (let x = 0; x < w.w; x += 2) {
-            const y = 30 + band * 14 + Math.sin(x / 37 + t / 900 + band) * 10;
-            c.fillRect(x, y, 2, 10 + Math.sin(x / 13 + t / 500) * 5);
-          }
-        }
-      }
-      if (ev === "meteor_shower") {                    // streaking meteors
-        for (let i = 0; i < 6; i++) {
-          const p = ((t / 1400) + i * 0.37) % 1, mx = ((i * 157) % w.w) + p * 120, my = 10 + p * 70 + (i * 13) % 30;
-          c.fillStyle = "#ffffff"; c.fillRect(mx, my, 2, 1);
-          c.fillStyle = "rgba(255,233,168,.6)"; c.fillRect(mx - 6, my - 3, 6, 1); c.fillRect(mx - 3, my - 1, 3, 1);
-        }
-      }
-      if (this.sprites.station) {                       // the Orbital Station, drifting slowly
-        const sx = w.station.x + Math.round(Math.sin(t / 4000) * 3), sy = w.station.y + Math.round(Math.sin(t / 2600) * 1);
-        c.drawImage(this.sprites.station, sx, sy);
-        const fast = this.inOrbit ? 250 : 900;
-        if (Math.floor(t / fast) % 2) { c.fillStyle = this.inOrbit ? "#ffd86b" : "#ff5d73"; c.fillRect(sx + 12, sy, 2, 1); }
-      }
-      w.twinkle.forEach(([x, y], i) => {
-        const p = Math.sin(t / 600 + i * 1.7);
-        if (p > .6) { c.fillStyle = "#ffffff"; c.fillRect(x, y, 1, 1); if (p > .93) { c.fillStyle = "#a7b0d3"; c.fillRect(x - 1, y, 3, 1); c.fillRect(x, y - 1, 1, 3); } }
-      });
-      for (const b of this.sprites.buildings) if (!b.level) { c.drawImage(b.img, b.x, b.y); this.life(c, b, t); }
-      if (this.sprites.deck) c.drawImage(this.sprites.deck, w.upper.x, w.upper.y);      // the Upper Street
-      for (const b of this.sprites.buildings) if (b.level) { c.drawImage(b.img, b.x, b.y); this.life(c, b, t); }
-      for (const d of this.sprites.decor) c.drawImage(d.img, d.x, d.y);
-      for (const v of this.sprites.visitors || []) c.drawImage(v.img, v.x - 8, v.y + Math.round(Math.sin(t / 700)));
-      for (const p of this.sprites.pets || []) {              // pets wander to their jobs and back
-        const goal = p.target_x ?? p.x, d = goal - p.cx;
-        if (Math.abs(d) > 0.5) p.cx += Math.sign(d) * Math.min(0.6, Math.abs(d));
-        const moving = Math.abs(d) > 0.5, f = moving || !p.asleep ? Math.floor(t / 250) % 2 : 0;
-        const py = (p.y ?? 180) + (moving ? -(Math.floor(t / 250) % 2) : 0);
-        if (moving && d < 0) { c.save(); c.scale(-1, 1); c.drawImage(p.imgs[f], -Math.round(p.cx) - 6, py); c.restore(); }
-        else c.drawImage(p.imgs[f], Math.round(p.cx) - 6, py);
-        if (p.asleep && !moving) { c.fillStyle = "#a7b0d3"; c.fillRect(Math.round(p.cx) + 4, py - 3 + Math.round(Math.sin(t / 500)), 2, 1); }
-        if (["sick", "injured", "critical"].includes(p.status)) { c.fillStyle = "#ff5d73"; c.fillRect(Math.round(p.cx) - 1, py - 4, 3, 1); c.fillRect(Math.round(p.cx), py - 5, 1, 3); }
-      }
-      this.traffic(c, t, w);
-      for (let i = 0; i * 48 < w.w; i++) {
-        c.globalAlpha = .25 + .25 * Math.sin(t / 400 - i);
-        c.fillStyle = "#5ef2ff"; c.fillRect(4 + i * 48, 190, 3, 1);
-      }
-      c.globalAlpha = 1;
-      if (ev === "trader" && this.sprites.ship) {       // trader ship hovering over the walkway
-        const sp = w.buildings.find(b => b.id === "spaceport");
-        const free = w.buildings.find(b => !b.id);
-        const tx = (sp || free || w.buildings[0]).door_x - 12, ty = 152 + Math.round(Math.sin(t / 500) * 2);
-        c.drawImage(this.sprites.ship, tx, ty);
-        if (Math.floor(t / 300) % 2) { c.fillStyle = "#ff9f43"; c.fillRect(tx + 4, ty + 11, 1, 2); c.fillRect(tx + 15, ty + 11, 1, 2); }
-      }
-      this.weather(c, t, w, ev);
-      if (w.night || ev === "eclipse") { c.fillStyle = ev === "eclipse" ? "rgba(5,6,20,.35)" : "rgba(5,6,20,.18)"; c.fillRect(0, 138, w.w, w.h - 138); }
-      if (this.x !== null && !this.away && !this.inOrbit) {
-        const tb = this.bld(this.location), tl = tb ? (tb.level || 0) : 0;
-        if (this.feet == null) { this.feet = this.feetOf(this.location); this.level = tl; }
-        let goal = this.targetX, riding = false;
-        if (w.upper && w.upper.state === "open" && (this.level || 0) !== tl) {   // take the lift between levels
-          goal = w.upper.lift_x;
-          if (Math.abs(this.x - goal) < 0.6) {
-            const tf = tl ? w.upper.feet_y : w.resident.feet_y, df = tf - this.feet;
-            if (Math.abs(df) > 0.6) { this.feet += Math.sign(df) * 0.7; riding = true; } else { this.feet = tf; this.level = tl; }
-          }
-        } else if (!w.upper || w.upper.state !== "open") { this.feet = w.resident.feet_y; this.level = 0; }
-        const dx = goal - this.x;
-        const walking = Math.abs(dx) > 0.5;
-        if (walking) this.x += Math.sign(dx) * Math.min(0.9, Math.abs(dx));
-        const r = w.resident, floats = r.floats, feet = Math.round(this.feet);
-        const id = (walking || riding || this.asleep) ? {kind: "none", start: t} : this.idle(t), k = id.kind, it = t - id.start;
-        let bob = floats ? Math.round(Math.sin(t / (k === "doze" ? 900 : 380)) * 2) - 3 : 0, sx = 0, sy = 1;
-        if (k === "dance") { bob += -Math.abs(Math.round(Math.sin(t / 160) * 2)); sx = Math.round(Math.sin(t / 320) * 2); }
-        if (k === "stretch" && it < 2400) sy = 1 + 0.12 * Math.sin(Math.min(1, it / 1200) * Math.PI);
-        const fi = floats ? Math.floor(t / 450) % 2 : (walking ? Math.floor(t / 160) % 2 : 0);
-        const fx = Math.round(this.x) - 8 + sx, fy = feet - 16 + bob;
-        if (riding) { c.fillStyle = "rgba(94,242,255,.35)"; c.fillRect(fx + 3, feet, 10, 2); }
-        c.fillStyle = "rgba(0,0,0,.45)"; c.fillRect(fx + 4, feet - 1, 8, 2);
-        const img = this.sprites.frames[fi];
-        const flip = (walking && dx < 0) || (k === "look" && Math.floor(it / 1500) % 2 === 1) || (k === "dance" && Math.floor(t / 640) % 2);
-        const hgt = Math.round(16 * sy), top = fy + 16 - hgt;
-        if (flip) { c.save(); c.scale(-1, 1); c.drawImage(img, -fx - 16, top, 16, hgt); c.restore(); }
-        else c.drawImage(img, fx, top, 16, hgt);
-        this.accessory(c, r.accessory, fx, top, t, flip);
-        if (k === "wave" && it < 3000) { const up = Math.floor(it / 250) % 2; this.px(c, fx + 15, fy + 6 - up * 2, 2, 3, "#eef1ff"); }
-        if (k === "read") { this.px(c, fx + 4, fy + 9, 8, 5, "#5b3fb5"); this.px(c, fx + 5, fy + 10, 3, 3, "#eef1ff"); this.px(c, fx + 8, fy + 10, 3, 3, "#eef1ff");
-          if (Math.floor(it / 2200) % 3 === 2) this.px(c, fx + 8, fy + 10, 1, 3, "#a7b0d3"); }
-        if (k === "yawn" && it % 4000 < 900) this.px(c, fx + 7, fy + 8, 2, 2, "#07080f");
-        if (k === "doze" || k === "yawn") { const zp = (it / 1400) % 1; c.globalAlpha = 1 - zp;
-          this.px(c, fx + 13 + zp * 4, fy - 2 - zp * 8, 3, 1, "#a7b0d3"); this.px(c, fx + 15 + zp * 4, fy - 1 - zp * 8, 1, 1, "#a7b0d3"); this.px(c, fx + 13 + zp * 4, fy - zp * 8, 3, 1, "#a7b0d3"); c.globalAlpha = 1; }
-        if (k === "dance" && Math.floor(t / 400) % 2) this.px(c, fx + 17, fy - 4 + Math.round(Math.sin(t / 300) * 2), 2, 3, "#ff4fd8");
-        const em = this.emote && this.sprites.emotes[this.emote === "!" ? "!" : this.emote === "?" ? "?" : this.emote];
-        if (em && !walking) c.drawImage(em, fx + 9, fy - 10 + (this.emote === "z" ? Math.round(Math.sin(t / 600) * 1.5) : 0));
-      }
-    }
-    requestAnimationFrame(tt => this.draw(tt));
+  wave() { if (this.impl) this.impl.wave(); else this._wave = true; },
+  async ready(impl) {
+    this.impl = impl;
+    impl.follow = localStorage.getItem("townFollow") !== "0";
+    impl.onNeedRoom = id => api("/api/interior/" + id).then(r => r && r.id ? impl.setRoom(r) : impl.roomFailed(id)).catch(() => impl.roomFailed(id));
+    impl.onViewChanged = townButtons;
+    impl.onBuildingTap = id => showBuildingCard(id);
+    if (this.world) await impl.setWorld(this.world);
+    if (this.status) this.applyStatus(this.status);
+    if (this._wave) impl.wave();
   },
 };
-requestAnimationFrame(t => Town.draw(t));
+function townButtons() {
+  const t = Town.impl; if (!t) return;
+  const v = document.getElementById("townInside"), f = document.getElementById("townFollow");
+  v.textContent = t.isInside ? "◀ Outside" : "Go inside ▶"; v.disabled = !(t.isInside || t.canGoInside);
+  f.textContent = t.follow ? "Follow: ON" : "Follow: OFF";
+}
+function townInside() { const t = Town.impl; if (t) t.showInside(!t.isInside); }
+function townFollow() { const t = Town.impl; if (!t) return; t.follow = !t.follow; localStorage.setItem("townFollow", t.follow ? "1" : "0");
+  if (t.follow && t.canGoInside) t.showInside(true); townButtons(); }
+async function showBuildingCard(id) {
+  try {
+    const r = await api("/api/buildings"), b = (r.buildings || []).find(x => x.id === id);
+    if (b) alert(`${b.name}\n\n${b.about || ""}${b.does && b.does.length ? "\n\nThere it can:\n• " + b.does.join("\n• ") : ""}`);
+  } catch (e) { /* ignore */ }
+}
 let worldVersion = null, programs = {};
 
 /* ------------------------------------------------------------ panels */
@@ -805,9 +620,9 @@ async function refresh() {
 async function refreshInner() {
   const [s, inbox, feed, lib, col] = await Promise.all([api("/api/status"), api("/api/inbox"), api("/api/feed?limit=80"),
                                                         api("/api/library?limit=40"), api("/api/colony")]);
-  if (s.world_version !== worldVersion) { Town.setWorld(await api("/api/world")); worldVersion = s.world_version; }
-  Town.away = !!s.away; Town.inOrbit = !!s.in_orbit; Town.emote = s.emote; Town.daylight = s.daylight; Town.event = s.event; Town.asleep = s.asleep; Town.mood = s.mood; Town.creator = s.creator; Town.listening = !!s.listening; Town.hour = s.hour;
-  Town.setLocation(s.location, s.prev_location, s.last_turn);
+  if (s.world_version !== worldVersion) { await Town.setWorld(await api("/api/world")); worldVersion = s.world_version; }
+  Town.creator = s.creator;
+  Town.applyStatus(s);
   programs = {}; (col.programs || []).forEach(p => programs[p.id] = p);
 
   const act = s.last_act || {};
@@ -1092,11 +907,9 @@ async function searchMem() {
 }
 document.getElementById("searchq").addEventListener("keydown", e => { if (e.key === "Enter") searchMem(); });
 function photo() {
-  const src = document.getElementById("town"), scale = 4, c = document.createElement("canvas");
-  c.width = src.width * scale; c.height = src.height * scale;
-  const g = c.getContext("2d"); g.imageSmoothingEnabled = false; g.drawImage(src, 0, 0, c.width, c.height);
+  if (!Town.impl) return;
   const a = document.createElement("a"); a.download = `stellar-hub-${new Date().toISOString().slice(0, 16).replace(":", "")}.png`;
-  a.href = c.toDataURL("image/png"); a.click();
+  a.href = Town.impl.snapshot(2); a.click();
 }
 
 let chatBusy = false;
@@ -1215,7 +1028,7 @@ async function loadPets() {
       <div class="lvl"><span>fullness</span><span class="meta">${(100 - p.hunger).toFixed(0)}</span></div>${bar(100 - p.hunger)}
       <div class="lvl"><span>happiness</span><span class="meta">${p.happiness.toFixed(0)}</span></div>${bar(p.happiness)}
       <div class="lvl"><span>strain</span><span class="meta">${p.strain.toFixed(0)}</span></div>${bar(p.strain)}`}</div>`;
-  }).join("") + `</div>` + (pets.length ? "" : `<div class="meta" style="margin-top:8px">No pets yet. Unlock and build the Pet Shop, and your resident can adopt helpers.</div>`);
+  }).join("") + `</div>` + (pets.length ? "" : `<div class="meta" style="margin-top:8px">No pets yet. Your resident can adopt helpers at the Pet Shop.</div>`);
   html += `<h2 class="sub">What the pets have been up to</h2>` + ((d.log || []).map(l => `<div class="item"><b>${esc(l.name)}</b> <span class="meta">${when(l.ts)}</span><div>${esc(l.text)}</div></div>`).join("") || `<div class="meta">Nothing yet.</div>`);
   html += `<h2 class="sub">Species</h2>` + Object.entries(d.species).map(([k, s]) => `<div class="item"><b>${esc(s.name)}</b> <span class="meta">${s.adopt} credits now · lives ${s.days[0]}-${s.days[1]} days · ${s.active} · good at ${esc(s.special)}</span><div class="meta">${esc(s.about)}</div></div>`).join("");
   document.getElementById("pets").innerHTML = html;
@@ -1348,6 +1161,55 @@ async function lockB(id) { await api(`/api/buildings/${id}/lock`, {}); refresh()
 
 refresh(); loadPairing();
 setInterval(refresh, 5000);
+
+/* ------------------------------------------------------------ play-by-play (v0.17) */
+const LIVE = {entries: new Map(), latest: 0, oldest: null, busy: false, turn: null, denied: false};
+const LIVE_KIND = {start: ["🌅", "", "big"], think: ["🤔", "", ""], looking_back: ["↩️", "Looking back:", ""], thought: ["💭", "Thinking:", ""],
+  why: ["🧭", "Why:", ""], expect: ["🎯", "Hoping:", ""], decide: ["▶️", "", "big"], move: ["🚶", "", "small"], search: ["🔎", "", ""],
+  page: ["🌐", "", ""], ai: ["🧠", "", "small"], credits: ["◈", "", "small"], event: ["✨", "", ""], memory: ["📝", "", ""],
+  result: ["✅", "Result:", "big"], error: ["⚠️", "", "big"], note: ["ℹ️", "", "small"]};
+async function loadLive(older) {
+  if (LIVE.denied) return;
+  let r;
+  try { r = await api(older ? `/api/live?before=${LIVE.oldest}&limit=200` : `/api/live?after=${LIVE.latest}&limit=400`); } catch (e) { return; }
+  if (r.error) { LIVE.denied = true; document.getElementById("live").innerHTML = `<div class="meta">${esc(r.error)}</div>`; return; }
+  for (const e of r.entries || []) LIVE.entries.set(e.id, e);
+  LIVE.latest = Math.max(LIVE.latest, r.latest || 0);
+  const ids = [...LIVE.entries.keys()]; LIVE.oldest = ids.length ? Math.min(...ids) : null;
+  if (LIVE.entries.size > 1500) for (const id of ids.sort((a, b) => a - b).slice(0, LIVE.entries.size - 1500)) LIVE.entries.delete(id);
+  LIVE.busy = r.busy; LIVE.turn = r.turn;
+  if ((r.entries || []).length || older) renderLive(); else liveState();
+}
+function loadOlderLive() { loadLive(true); }
+function liveState() {
+  document.getElementById("livestate").innerHTML = LIVE.busy ? `<span class="pulse">● thinking right now…</span>` : "● live";
+}
+function renderLive() {
+  const box = document.getElementById("live"), small = document.getElementById("liveSmall").checked;
+  const keepTop = box.scrollTop < 20;
+  const groups = new Map();
+  for (const e of [...LIVE.entries.values()].sort((a, b) => a.id - b.id)) {
+    const key = e.turn ? "t" + e.turn : "between-" + new Date(e.ts * 1000).toDateString() + "-" + new Date(e.ts * 1000).getHours();
+    if (!groups.has(key)) groups.set(key, {turn: e.turn, items: [], ts: e.ts});
+    groups.get(key).items.push(e);
+  }
+  const html = [...groups.values()].sort((a, b) => b.items[b.items.length - 1].id - a.items[a.items.length - 1].id).map(g => {
+    const now = g.turn && g.turn === LIVE.turn && LIVE.busy;
+    const head = g.turn ? `Turn ${g.turn}` : "Between turns";
+    const decide = g.items.find(e => e.kind === "decide");
+    const rows = g.items.filter(e => small || (LIVE_KIND[e.kind] || [])[2] !== "small").map(e => {
+      const [ic, lab, cls] = LIVE_KIND[e.kind] || ["•", "", ""];
+      const t = new Date(e.ts * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"});
+      const det = e.detail ? `<details><summary>details</summary><pre>${esc(e.detail)}</pre></details>` : "";
+      return `<div class="lv ${cls}"><span class="ic">${ic}</span><span class="tx">${lab ? `<span class="lab">${lab}</span>` : ""}${esc(e.text)}</span><span class="tm">${t}</span>${det}</div>`;
+    }).join("");
+    return `<div class="turncard ${now ? "now" : ""}"><h3><span>${head}</span><span>· ${when(g.ts)}</span>${decide ? `<span>· ${esc(decide.text.replace(/^Decides: /, ""))}</span>` : ""}${now ? `<span class="pulse" style="color:var(--accent)">live</span>` : ""}</h3>${rows}</div>`;
+  }).join("");
+  box.innerHTML = html || `<div class="meta">Nothing yet. Take a turn and watch it think.</div>`;
+  if (keepTop) box.scrollTop = 0;
+  liveState();
+}
+loadLive(); setInterval(() => loadLive(), 2500);
 loadExtras(); setInterval(loadExtras, 15000);
 setTimeout(loadPets, 1500); setInterval(loadPets, 15000);
 async function loadWorkshop() {
@@ -1392,7 +1254,7 @@ async function addGoal() {
 async function reviewGoal(id, passed) { const note = passed ? "" : (prompt("What should it fix? (optional)") || ""); await api("/api/goals/review", {id, passed, note}); loadWorkshop.last = null; loadWorkshop(); }
 async function cancelGoal(id) { await api("/api/goals/cancel", {id}); loadWorkshop.last = null; loadWorkshop(); }
 setTimeout(loadWorkshop, 1800); setInterval(loadWorkshop, 20000);
-Town._wave = true; document.addEventListener("visibilitychange", () => { if (!document.hidden) Town._wave = true; });
+Town.wave(); document.addEventListener("visibilitychange", () => { if (!document.hidden) Town.wave(); });
 
 setTimeout(loadMuseum, 1800); setInterval(loadMuseum, 20000);
 loadMonitor(); setInterval(loadMonitor, 15000);
@@ -1636,6 +1498,11 @@ async function addCorrection() {
 document.getElementById("trfilter").addEventListener("click", e => { if (e.target.dataset.s !== undefined) { trStatus = e.target.dataset.s; loadTrItems(); } });
 setTimeout(loadTraining, 2200);
 
+</script>
+<script type="module">
+import { createTown } from "/viewer3d/town3d.js";
+try { Town.ready(createTown(document.getElementById("town"), {})); }
+catch (e) { document.getElementById("town").innerHTML = `<div style="padding:20px;color:#ffd86b">The 3D view couldn't start (${String(e.message || e)}). WebGL may be turned off in this browser.</div>`; }
 </script>
 </body>
 </html>

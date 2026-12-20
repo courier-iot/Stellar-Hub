@@ -3,7 +3,8 @@
 Ideas saved for later. Nothing here is built yet.
 
 ## Planned
-- [ ] **Home-screen widget.** A tiny live pixel window of the resident on the phone's home screen (Hub Connect S).
+- [ ] **Home-screen widget.** A tiny live window of the resident on the phone's home screen (Hub Connect S).
+- [ ] **Blender models.** Replace the block models one by one (see MODELS.md).
 - [ ] **Station training module.** A second Orbital Station upgrade: fine-tune a small add-on to the model on the resident's own journals and life story, so it truly changes over time (only offered on PCs with a strong NVIDIA card).
 
 - [ ] **Pet host computer.** A second computer on Tailscale runs the pets' small model, so pet work doesn't touch the main PC at all.
@@ -16,6 +17,8 @@ Ideas saved for later. Nothing here is built yet.
 - [ ] Home-screen widget for Hub Connect S.
 
 ## Done
+- v0.17.0: the play-by-play (every step of every turn, with its reasons and reactions) on the dashboard and in the app
+- v0.16.0: 3D colony (shared viewer for the dashboard and the app, Blender model support), flat town with roads, every building built and open from the start
 - v0.13.3: whole-life memory recall, the library's manual shelf, Docker checks, economy tracker, training controls and exam, automatic tests, 20-minute turns
 - v0.13.2: usernames, more than one phone, roles
 - v0.13.0: Mechanical Workshop and machines, weekly coding and machine goals with auto-tested challenges, your own goals, real-world project plans, the skill notebook, space weather, idle animations, traffic and building life, accessories and paint jobs, 12-minute turns

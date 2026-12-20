@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- Hub Connect S: the 3D colony inside the app (v0.16). The app hands it the hub's data through HubBridge. -->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>html, body { margin: 0; height: 100%; background: #000; overflow: hidden; } #town { width: 100%; height: 100%; }</style>
+</head>
+<body>
+<div id="town"></div>
+<script type="module">
+import { createTown } from "./town3d.js";
+const t = createTown(document.getElementById("town"), {lowPower: true});
+window.T3 = t;
+const state = () => HubBridge.state(JSON.stringify({inside: t.isInside, canGoInside: t.canGoInside, roomName: t.roomName}));
+t.onNeedRoom = id => HubBridge.needRoom(id);
+t.onBuildingTap = id => HubBridge.buildingTap(id);
+t.onViewChanged = state;
+setInterval(state, 1000);
+HubBridge.ready();
+</script>
+</body>
+</html>

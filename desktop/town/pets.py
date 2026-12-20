@@ -892,5 +892,5 @@ class PetsMixin:
             out.append({"id": p["id"], "name": p["name"], "x": shop["door_x"] - 20 + i * 8, "target_x": target,
                         "y": shop.get("feet_y", 192) - 12,
                         "status": p["status"], "asleep": not self.on_shift(p) or p["rest_until"] > time.time(),
-                        "frames": pet_frames(p["species"])})
+                        "frames": pet_frames(p["species"]), "species": p["species"]})
         return out

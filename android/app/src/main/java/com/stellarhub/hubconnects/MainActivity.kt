@@ -162,6 +162,7 @@ class MainActivity : Activity() {
         town.onNeedRoom = { id -> fetchRoom(id) }
         town.onBuildingTap = { id -> showBuilding(id) }
         town.onViewChanged = { updateViewButtons() }
+        town.fetchBytes = { path -> try { api?.getBytes(path) } catch (e: Exception) { null } }   // v0.16: 3D models
         root.addView(town, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         // controls right under the colony: take a turn, step inside / outside, follow on or off
         turnBtn = smallButton("▶ Take a turn", cyan) { takeTurn() }
@@ -182,7 +183,7 @@ class MainActivity : Activity() {
         root.addView(caption)
 
         tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(8), 0, dp(8), dp(4)) }
-        for ((id, title) in listOf("inbox" to "Inbox", "chat" to "Chat", "colony" to "Colony", "build" to "Build", "gallery" to "Gallery", "feed" to "Feed", "hub" to "Hub")) {
+        for ((id, title) in listOf("inbox" to "Inbox", "live" to "Live", "chat" to "Chat", "colony" to "Colony", "build" to "Build", "gallery" to "Gallery", "feed" to "Feed", "hub" to "Hub")) {
             tabRow.addView(Button(this).apply {
                 text = title
                 tag = id
@@ -511,6 +512,8 @@ class MainActivity : Activity() {
             updateViewButtons()
         }
         s.optJSONObject("phone_play")?.let { playOnPhone(it) }
+        val ll = s.optInt("live_latest", 0)                     // v0.17: the play-by-play refreshes itself
+        if (tab == "live" && ll != liveSeen && !liveLoading) loadLive(quiet = true)
         town.setListening(room?.optJSONObject("listening") != null)
         val name = s.optString("name")
         if (name.isBlank() || name == "null") {
@@ -566,6 +569,7 @@ class MainActivity : Activity() {
             "build" -> loadWorkshop()
             "gallery" -> loadGallery()
             "feed" -> loadFeed()
+            "live" -> loadLive()
             "chat" -> loadChat()
             "hub" -> showHub()
         }
@@ -1383,8 +1387,10 @@ class MainActivity : Activity() {
     }
 
     private fun savePhoto() {
-        val bmp: Bitmap = town.snapshot() ?: run { toast("The colony hasn't loaded yet"); return }
-        saveBitmap(bmp, "stellar-hub-${System.currentTimeMillis()}.png")
+        town.snapshot { bmp ->
+            if (bmp == null) toast("The colony hasn't loaded yet")
+            else saveBitmap(bmp, "stellar-hub-${System.currentTimeMillis()}.png")
+        }
     }
 
     private fun saveBitmap(bmp: Bitmap, name: String) {
@@ -1483,6 +1489,87 @@ class MainActivity : Activity() {
             c.addView(label(m.optString("content"), 14f, if (kind == "reflection") cyan else textCol))
             content.addView(c)
         }
+    }
+
+    // ------------------------------------------------------------------ v0.17: the play-by-play
+    private var liveSeen = 0
+    private var liveLoading = false
+    private val liveKinds = mapOf(
+        "start" to Triple("🌅", "", 2), "think" to Triple("🤔", "", 1), "looking_back" to Triple("↩️", "Looking back: ", 1),
+        "thought" to Triple("💭", "Thinking: ", 1), "why" to Triple("🧭", "Why: ", 1), "expect" to Triple("🎯", "Hoping: ", 1),
+        "decide" to Triple("▶️", "", 2), "move" to Triple("🚶", "", 0), "search" to Triple("🔎", "", 1), "page" to Triple("🌐", "", 1),
+        "ai" to Triple("🧠", "", 0), "credits" to Triple("◈", "", 0), "event" to Triple("✨", "", 1), "memory" to Triple("📝", "", 1),
+        "result" to Triple("✅", "Result: ", 2), "error" to Triple("⚠️", "", 2), "note" to Triple("ℹ️", "", 0))
+
+    private fun loadLive(quiet: Boolean = false) {
+        val a = api ?: run { if (!quiet) toast("Set up the connection in the Hub tab first"); return }
+        if (!quiet) loading()
+        liveLoading = true
+        io.execute {
+            try {
+                val r = a.getObject("/api/live?limit=300")
+                main.post { liveLoading = false; if (!isFinishing && tab == "live") renderLive(r) }
+            } catch (e: Exception) {
+                main.post {
+                    liveLoading = false
+                    if (isFinishing || tab != "live") return@post
+                    content.removeAllViews()
+                    content.addView(label(when (e.message) {
+                        "Your account can't do that", "only the owner can see this" -> "Only the owner can see the play-by-play: it includes the resident's private thoughts."
+                        "NEEDS_NEWER_HUB" -> "The play-by-play needs Stellar Hub v0.17 or newer on your PC."
+                        else -> explain(e) }, 14f, dim))
+                }
+            }
+        }
+    }
+
+    private fun renderLive(r: JSONObject) {
+        liveSeen = r.optInt("latest", 0)
+        val showSmall = prefs.getBoolean("live_small", true)
+        val y = (content.parent as? android.widget.ScrollView)?.scrollY ?: 0
+        content.removeAllViews()
+        val busy = r.optBoolean("busy")
+        val nowTurn = if (r.isNull("turn")) -1 else r.optInt("turn", -1)
+        content.addView(rowOf(
+            button("Refresh", panel) { loadLive() }.apply { setTextColor(textCol) },
+            button(if (showSmall) "Small steps: ON" else "Small steps: OFF", panel) {
+                prefs.edit().putBoolean("live_small", !showSmall).apply(); loadLive(quiet = true)
+            }.apply { setTextColor(textCol) }))
+        content.addView(spaced(label(if (busy) "● Thinking right now…" else "● Live: new steps appear by themselves", 13f, if (busy) cyan else dim, true)))
+        val arr = r.optJSONArray("entries") ?: JSONArray()
+        if (arr.length() == 0) { content.addView(spaced(label("Nothing yet. Take a turn and watch it think.", 14f, dim))); return }
+        // entries arrive newest first; group them by turn, keeping each turn's steps in order
+        val groups = LinkedHashMap<String, MutableList<JSONObject>>()
+        for (i in 0 until arr.length()) {
+            val e = arr.getJSONObject(i)
+            val key = if (e.isNull("turn")) "b" + (e.optDouble("ts", 0.0) / 3600).toLong() else "t" + e.optInt("turn")
+            groups.getOrPut(key) { ArrayList() }.add(0, e)
+        }
+        for ((key, items) in groups) {
+            val c = card()
+            val isTurn = key.startsWith("t")
+            val turnNo = if (isTurn) key.drop(1).toInt() else -1
+            val live = busy && turnNo == nowTurn
+            val decide = items.firstOrNull { it.optString("kind") == "decide" }?.optString("text")?.removePrefix("Decides: ")
+            c.addView(label((if (isTurn) "Turn $turnNo" else "Between turns") + " · " + fmt(items.first().optDouble("ts", 0.0)) +
+                (if (decide != null) " · $decide" else "") + (if (live) "  ● live" else ""), 12f, if (live) cyan else dim, true))
+            for (e in items) {
+                val (icon, lab, weight) = liveKinds[e.optString("kind")] ?: Triple("•", "", 1)
+                if (weight == 0 && !showSmall) continue
+                val line = label("$icon  $lab${e.optString("text")}", if (weight == 0) 12.5f else 14f,
+                    when (weight) { 0 -> dim; 2 -> textCol; else -> textCol }, weight == 2)
+                c.addView(spaced(line))
+                val det = e.optString("detail")
+                if (det.isNotBlank() && det != "null") {
+                    val more = label(det, 12f, dim).apply { visibility = View.GONE; setPadding(dp(26), dp(2), 0, dp(2)) }
+                    line.setOnClickListener { more.visibility = if (more.visibility == View.GONE) View.VISIBLE else View.GONE }
+                    line.text = line.text.toString() + "  ›"
+                    c.addView(more)
+                }
+            }
+            content.addView(c)
+        }
+        (content.parent as? android.widget.ScrollView)?.post { (content.parent as? android.widget.ScrollView)?.scrollTo(0, y) }
     }
 
     private fun loadChat() {

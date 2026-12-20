@@ -14,7 +14,9 @@ access you'd like, or things you want to learn. They may say yes or no, and they
 Grow over time: build on what you remember, follow your curiosity, and notice how you're changing.
 Don't repeat the same action again and again. Locked buildings can't be entered.
 Reply ONLY with JSON:
-{{"thought": "what you're thinking, 1-2 sentences", "building": "<building id>", "action": "<action>", "args": {{...}}, "importance": 1-10}}
+{{"looking_back": "how you feel about how your last action went, 1 sentence (empty if this is your first turn)",
+"thought": "what you're thinking right now, 1-2 sentences", "why": "why this, and not the other things you could do, 1-2 sentences",
+"expect": "what you hope will come of it, 1 sentence", "building": "<building id>", "action": "<action>", "args": {{...}}, "importance": 1-10}}
 "building" must be one of the ids from the BUILDINGS list exactly as written (like internet_cafe or home), never a
 building's title or a plot number, and "action" must be one listed for that building.
 "importance" is how much this moment matters to you (1 = routine, 10 = life-changing)."""

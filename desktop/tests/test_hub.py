@@ -698,3 +698,48 @@ class LivelierColony(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EverythingBuilt(unittest.TestCase):
+    """v0.16: no unlocking or construction; every building stands from the start."""
+    def test_all_buildings_placed_and_open(self):
+        from town import sprites
+        from town.buildings import BUILDINGS
+        a = make_agent()
+        a.save_layout({sprites.HOME_PLOT: "home"})
+        a.db.set("construction", {"greenhouse": {"plot": 3, "done": 9e12}})      # left over from an older version
+        a.world()
+        lay = a.layout()
+        for bid, b in BUILDINGS.items():
+            self.assertFalse(a.is_locked(bid))
+            self.assertTrue(a.is_built(bid), bid)
+            if not b.get("upgrade_of"):
+                self.assertIn(bid, lay.values())
+        self.assertEqual(lay[3], "greenhouse")
+        self.assertEqual(a.constructions(), {})
+        self.assertEqual(a.blueprints(), [])
+        self.assertNotIn("construction", a.building_states().values())
+        self.assertIn("already built", a.act_build({"building": "gallery", "plot": 1}, 1))
+
+    def test_move_is_instant(self):
+        a = make_agent()
+        finish_building(a, "gallery", 2)
+        free = a.empty_plots()[0]
+        out = a.act_move_building({"building": "gallery", "plot": free + 1}, 1)
+        self.assertIn("standing there now", out)
+        self.assertEqual(a.plot_of("gallery"), free)
+
+    def test_models_manifest(self):
+        import os
+        from town import models
+        a = make_agent()
+        d = os.path.join(a.data_dir, "models", "shared", "buildings")
+        os.makedirs(d)
+        with open(os.path.join(d, "home.glb"), "wb") as f:
+            f.write(b"glTF")
+        with open(os.path.join(d, "bad name.glb"), "wb") as f:
+            f.write(b"glTF")
+        m = models.manifest(a.data_dir, "moon")
+        self.assertEqual(m["models"]["buildings"], {"home": "/models/buildings/home.glb"})
+        self.assertIsNone(models.path_for(a.data_dir, "moon", "buildings", "../x"))
+        self.assertIsNone(models.path_for(a.data_dir, "moon", "nope", "home"))

@@ -232,7 +232,7 @@ def reword(text):
 
 
 SKIP_KEYS = {"sprite", "background", "frames", "rows", "palette", "emotes", "trader_ship", "twinkle", "pixels",
-             "melody", "bass", "code", "last_code", "tests", "token", "key"}
+             "melody", "bass", "code", "last_code", "tests", "token", "key", "models"}
 
 
 def reword_obj(obj):

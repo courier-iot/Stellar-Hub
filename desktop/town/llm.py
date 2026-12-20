@@ -223,5 +223,7 @@ class MockLLM:
             return {"summary": "Mock notes about the topic.", "follow_up": "something related"}
         b, a, args = self.script[self.i % len(self.script)]
         self.i += 1
-        return {"thought": f"I feel like going to the {b}.", "building": b, "action": a, "args": args,
+        return {"looking_back": "That went about as I expected.", "why": f"It's been a while since I was at the {b}.",
+                "expect": "I hope I learn something new.",
+                "thought": f"I feel like going to the {b}.", "building": b, "action": a, "args": args,
                 "importance": 4}

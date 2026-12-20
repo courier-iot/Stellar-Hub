@@ -1,6 +1,6 @@
 """Instruction manuals: what each building is for and how to use it well, plus the greenhouse care guide.
 
-The resident gets a building's manual when its blueprint is unlocked, reads it properly when the building
+The resident gets a building's manual when the building appears on the map, reads it properly when the building
 opens, and can reread any manual from its Home Dome or the Library (read_manual)."""
 from .buildings import BUILDINGS
 
@@ -15,7 +15,7 @@ MANUALS = {
                 ["recall searches your memories; use it before deciding something you've thought about before.",
                  "write_note keeps a fact you want to find again.",
                  "observe_sky shows today's real astronomy picture and the moon phase.",
-                 "The manual shelf holds every building's manual, even for places you haven't unlocked: browse_manuals, then read_manual."]),
+                 "The manual shelf holds every building's manual: browse_manuals, then read_manual."]),
     "internet_cafe": ("The Uplink Café connects you to Earth's internet. Visits per day are limited, so make each one count.",
                       ["research searches the web for one topic; read_page reads one page in full.",
                        "Write what you learn into a note afterwards, or it fades.",
@@ -23,7 +23,7 @@ MANUALS = {
     "post_office": ("The Relay Post is how you talk with your creator: letters, questions and requests.",
                     ["read_mail first: your creator's letters wait here until you visit.",
                      "ask_question for things you're curious about; send_request for things you want (access, items, help).",
-                     "Approved requests can unlock buildings. Be specific about why you want something."]),
+                     "Be specific about why you want something."]),
     "gallery": ("The Starlight Gallery is where you paint and show your art.",
                 ["paint makes a new painting; hang_painting puts one on the 12 walls.",
                  "Your newest painting waits on the easel. Your creator can see everything hung here.",
@@ -63,7 +63,7 @@ MANUALS = {
                  "Archiving keeps your mind tidy and your story whole."]),
     "salon": ("The Nova Salon changes how you look.",
               ["change_look sets colours and forms. Forms you've bought are free to switch back to."]),
-    "store": ("The Department Store sells everything: seeds, outdoor decor, furniture for every building, pots and unlocks.",
+    "store": ("The Department Store sells everything: seeds, outdoor decor, furniture for every building and pots.",
               ["browse_store shows what's for sale and your balance; buy with kind:name, like furniture:neon_sign.",
                "Furniture goes into any building's decor spots with decorate.",
                "In debt, nothing can be bought until it's paid back."]),

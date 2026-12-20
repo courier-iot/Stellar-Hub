@@ -31,14 +31,19 @@ def make_agent(credits=5000):
 
 
 def finish_building(a, bid, plot):
-    if a.is_locked(bid):
-        a.unlock(bid)
-    a.act_build({"building": bid, "plot": plot}, 1)
-    c = a.constructions()
-    for k in c:
-        c[k]["done"] = time.time() - 1
-    a.db.set("construction", c)
+    """v0.16: every building stands from the start. This lays out the colony and puts `bid` on `plot`."""
+    from town import sprites
+    if a.layout() is None:
+        a.save_layout({sprites.HOME_PLOT: "home"})
     a.finish_constructions()
+    lay = a.layout()
+    if bid != "home" and lay.get(plot) != bid and bid in lay.values():
+        old = a.plot_of(bid)
+        other = lay.get(plot)
+        lay[plot], lay[old] = bid, other
+        if other is None:
+            del lay[old]
+        a.save_layout(lay)
 
 
 def local_sandbox(a):
