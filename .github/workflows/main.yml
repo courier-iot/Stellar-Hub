@@ -1,8 +1,8 @@
-name: Build and release
+# OLD COPY of build.yml, kept only so an upload can't bring it back to life.
+# It no longer runs on its own: build.yml does the builds and releases. Safe to delete from the repo.
+name: Old build (manual only)
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
